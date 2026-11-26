@@ -1,0 +1,191 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, it } from 'node:test';
+import { parseFrontmatter } from '../src/frontmatter.js';
+import { listProfiles } from '../src/catalog.js';
+import { ConflictError, LOCK_FILE, drift, install, plan, readLock, sync, uninstall } from '../src/installer.js';
+import { globToRegExp } from '../src/runtime/rules.mjs';
+import { TARGET_NAMES } from '../src/targets.js';
+
+let cwd;
+const read = (rel) => fs.readFileSync(path.join(cwd, rel), 'utf8');
+const exists = (rel) => fs.existsSync(path.join(cwd, rel));
+
+beforeEach(() => {
+  cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-bootstrap-'));
+});
+afterEach(() => fs.rmSync(cwd, { recursive: true, force: true }));
+
+describe('install', () => {
+  it('writes every target and a lock file', () => {
+    install({ cwd, profiles: ['developer'] });
+
+    assert.ok(exists('.claude/agents/code-reviewer.md'));
+    assert.ok(exists('.claude/agents/test-writer.md'));
+    assert.ok(exists('.claude/skills/commit-message/SKILL.md'));
+    assert.match(read('.claude/rules/typescript.md'), /^---\npaths: \["\*\*\/\*\.ts","\*\*\/\*\.mts"\]\n---/);
+    assert.doesNotMatch(read('.claude/rules/engineering.md'), /^---/);
+
+    assert.match(read('.github/agents/test-writer.agent.md'), /^---\nname: "test-writer"\ndescription: /);
+    assert.doesNotMatch(read('.github/agents/test-writer.agent.md'), /tools:/);
+    assert.match(read('.github/instructions/typescript.instructions.md'), /applyTo: "\*\*\/\*\.ts,\*\*\/\*\.mts"/);
+    assert.match(read('.github/copilot-instructions.md'), /## Engineering rules/);
+    assert.ok(exists('.github/skills/commit-message/SKILL.md'));
+
+    const agentsMd = read('AGENTS.md');
+    assert.match(agentsMd, /## Engineering rules[\s\S]*## File-specific rules[\s\S]*node \.ai-bootstrap\/rules\.mjs/);
+    assert.doesNotMatch(agentsMd, /## TypeScript/, 'scoped rules are fetched by the script, not inlined');
+    assert.ok(exists('.ai-bootstrap/rules.mjs'));
+    assert.deepEqual(JSON.parse(read('.ai-bootstrap/rules.json')).map((r) => r.name), ['typescript']);
+
+    const lock = readLock(cwd);
+    assert.deepEqual(lock.profiles, ['developer']);
+    assert.deepEqual(lock.targets, TARGET_NAMES);
+    assert.deepEqual(lock.blocks, ['.github/copilot-instructions.md', 'AGENTS.md']);
+    assert.deepEqual(lock.hooks, ['.claude/settings.json']);
+  });
+
+  it('respects --target and is idempotent', () => {
+    install({ cwd, profiles: ['base'], targets: ['claude'] });
+    assert.ok(!exists('AGENTS.md'));
+    assert.ok(!exists('.github'));
+    assert.equal(sync({ cwd }).changes.length, 0);
+  });
+
+  it('keeps user content around the managed block', () => {
+    fs.writeFileSync(path.join(cwd, 'AGENTS.md'), '# My project\n\nOwn notes.\n');
+    install({ cwd, profiles: ['base'], targets: ['agents-md'] });
+    assert.match(read('AGENTS.md'), /^# My project\n\nOwn notes\.\n\n<!-- ai-bootstrap:begin -->/);
+
+    uninstall({ cwd, profiles: ['base'] });
+    assert.equal(read('AGENTS.md'), '# My project\n\nOwn notes.\n');
+  });
+
+  it('refuses to overwrite unmanaged or modified files without --force', () => {
+    fs.mkdirSync(path.join(cwd, '.claude/agents'), { recursive: true });
+    fs.writeFileSync(path.join(cwd, '.claude/agents/code-reviewer.md'), 'mine');
+    assert.throws(() => install({ cwd, profiles: ['base'], targets: ['claude'] }), ConflictError);
+    assert.ok(!exists(LOCK_FILE), 'nothing is written when there are conflicts');
+
+    install({ cwd, profiles: ['base'], targets: ['claude'], force: true });
+    fs.appendFileSync(path.join(cwd, '.claude/rules/engineering.md'), 'edit');
+    assert.deepEqual(drift(cwd), [{ path: '.claude/rules/engineering.md', state: 'modified' }]);
+    assert.throws(() => uninstall({ cwd, profiles: ['base'] }), ConflictError);
+  });
+
+  it('uninstall removes only what the profile brought and cleans empty dirs', () => {
+    install({ cwd, profiles: ['base'] });
+    install({ cwd, profiles: ['developer'] });
+    uninstall({ cwd, profiles: ['developer'] });
+
+    assert.ok(!exists('.claude/agents/test-writer.md'));
+    assert.ok(exists('.claude/agents/code-reviewer.md'), 'base is still installed');
+
+    uninstall({ cwd, profiles: [], all: true });
+    assert.deepEqual(fs.readdirSync(cwd), []);
+  });
+});
+
+describe('rules hook', () => {
+  const settingsPath = () => path.join(cwd, '.claude/settings.json');
+  const userSettings = {
+    permissions: { allow: ['Bash(npm test)'] },
+    hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'echo mine' }] }] },
+  };
+
+  it('merges into existing settings and removes only its own hook', () => {
+    fs.mkdirSync(path.dirname(settingsPath()), { recursive: true });
+    fs.writeFileSync(settingsPath(), JSON.stringify(userSettings));
+
+    install({ cwd, profiles: ['developer'], targets: ['claude'] });
+    const settings = JSON.parse(read('.claude/settings.json'));
+    assert.deepEqual(settings.permissions, userSettings.permissions);
+    assert.equal(settings.hooks.PreToolUse.length, 2);
+    assert.match(settings.hooks.PreToolUse[1].hooks[0].command, /\.ai-bootstrap\/rules\.mjs" --hook$/);
+    assert.equal(sync({ cwd }).changes.length, 0, 'hook is not added twice');
+
+    uninstall({ cwd, profiles: ['developer'] });
+    assert.deepEqual(JSON.parse(read('.claude/settings.json')), userSettings);
+  });
+
+  it('deletes settings.json it created once the hook is gone', () => {
+    install({ cwd, profiles: ['developer'], targets: ['claude'] });
+    assert.ok(exists('.claude/settings.json'));
+    uninstall({ cwd, profiles: [], all: true });
+    assert.deepEqual(fs.readdirSync(cwd), []);
+  });
+
+  it('is not installed when there are no file-specific rules', () => {
+    install({ cwd, profiles: ['base'] });
+    assert.ok(!exists('.claude/settings.json'));
+    assert.ok(!exists('.ai-bootstrap'));
+  });
+});
+
+describe('rules.mjs', () => {
+  const script = () => path.join(cwd, '.ai-bootstrap/rules.mjs');
+  const run = (args, input) => spawnSync(process.execPath, [script(), ...args], { cwd, input, encoding: 'utf8' });
+
+  beforeEach(() => install({ cwd, profiles: ['developer'], targets: ['agents-md'] }));
+
+  it('prints the rules for the given files', () => {
+    assert.match(run(['src/server.ts']).stdout, /## TypeScript/);
+    assert.match(run(['README.md']).stdout, /No file-specific rules apply/);
+    assert.match(run(['--list']).stdout, /^typescript: \*\*\/\*\.ts, \*\*\/\*\.mts/);
+  });
+
+  it('answers a Claude PreToolUse hook once per session', () => {
+    const event = (file) =>
+      JSON.stringify({ session_id: `test-${process.pid}-${Date.now()}`, cwd, tool_name: 'Edit', tool_input: { file_path: path.join(cwd, file) } });
+    const first = event('src/a.ts');
+    const output = JSON.parse(run(['--hook'], first).stdout);
+    assert.equal(output.hookSpecificOutput.hookEventName, 'PreToolUse');
+    assert.match(output.hookSpecificOutput.additionalContext, /## TypeScript/);
+    assert.equal(run(['--hook'], first).stdout, '', 'same session gets the rule only once');
+    assert.equal(run(['--hook'], event('docs/a.md')).stdout, '');
+  });
+
+  it('never fails the edit on bad input', () => {
+    const result = run(['--hook'], 'not json');
+    assert.equal(result.status, 0);
+    assert.match(result.stderr, /ai-bootstrap rules hook/);
+  });
+});
+
+describe('globToRegExp', () => {
+  const cases = [
+    ['**/*.ts', 'a.ts', true],
+    ['**/*.ts', 'src/deep/a.ts', true],
+    ['src/**', 'src/a/b.js', true],
+    ['src/*.js', 'src/a/b.js', false],
+    ['*.{ts,tsx}', 'a.tsx', true],
+    ['a?.md', 'ab.md', true],
+    ['a.md', 'aXmd', false],
+  ];
+  for (const [glob, file, expected] of cases) {
+    it(`${glob} ${expected ? 'matches' : 'does not match'} ${file}`, () => assert.equal(globToRegExp(glob).test(file), expected));
+  }
+});
+
+describe('profiles', () => {
+  it('every bundled profile renders for every target', () => {
+    for (const name of listProfiles()) plan({ profiles: [name], targets: TARGET_NAMES });
+  });
+});
+
+describe('parseFrontmatter', () => {
+  it('reads scalars, lists and block scalars', () => {
+    const { data, body } = parseFrontmatter(
+      '---\nname: a\ndescription: >\n  folded\n  text\nglobs:\n  - "*.ts"\n  - src/**\ntools: [Read, Grep]\nflag: true\n---\nbody\n',
+    );
+    assert.deepEqual(data, { name: 'a', description: 'folded text', globs: ['*.ts', 'src/**'], tools: ['Read', 'Grep'], flag: true });
+    assert.equal(body, 'body\n');
+  });
+
+  it('returns the text unchanged when there is no frontmatter', () => {
+    assert.deepEqual(parseFrontmatter('# Title\n'), { data: {}, body: '# Title\n' });
+  });
+});

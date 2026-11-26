@@ -1,0 +1,29 @@
+{
+  "name": "ai-bootstrap",
+  "version": "0.1.0",
+  "description": "Install AI agents, skills and rules into a repository from versioned profiles",
+  "type": "module",
+  "bin": {
+    "ai-bootstrap": "bin/ai-bootstrap.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "profiles",
+    "schemas"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test",
+    "validate": "node bin/ai-bootstrap.js validate"
+  },
+  "keywords": [
+    "claude-code",
+    "copilot",
+    "agents",
+    "skills",
+    "agents-md"
+  ]
+}

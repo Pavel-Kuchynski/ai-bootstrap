@@ -1,0 +1,121 @@
+#!/usr/bin/env node
+// Installed by ai-bootstrap. Picks the file-specific rules that apply to the files an agent edits.
+//
+//   node .ai-bootstrap/rules.mjs <file...>   print the rules that apply to these files
+//   node .ai-bootstrap/rules.mjs --list      list file-specific rules and their globs
+//   node .ai-bootstrap/rules.mjs --hook      Claude Code PreToolUse hook (reads the hook JSON from stdin)
+//
+// Rules are read from rules.json next to this file. Do not edit either file by hand:
+// change the rule in the ai-bootstrap profile and run `npx ai-bootstrap sync`.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.dirname(HERE);
+
+export function loadRules() {
+  return JSON.parse(fs.readFileSync(path.join(HERE, 'rules.json'), 'utf8'));
+}
+
+// Paths are matched relative to the repository root. A glob without "/" also matches the
+// file name in any directory, so "*.ts" behaves like "**/*.ts".
+export function matchRules(files, rules, cwd = process.cwd()) {
+  const relative = files
+    .map((f) => path.relative(ROOT, path.resolve(cwd, f)).split(path.sep).join('/'))
+    .filter((rel) => rel && !rel.startsWith('../') && !path.isAbsolute(rel));
+  return rules.filter((rule) =>
+    rule.globs.some((glob) => {
+      const re = globToRegExp(glob);
+      return relative.some((rel) => re.test(rel) || (!glob.includes('/') && re.test(path.posix.basename(rel))));
+    }),
+  );
+}
+
+export function globToRegExp(glob) {
+  return new RegExp(`^${globSource(glob.replace(/^\.\//, ''))}$`);
+}
+
+function globSource(glob) {
+  let re = '';
+  for (let i = 0; i < glob.length; i++) {
+    const c = glob[i];
+    if (c === '*' && glob[i + 1] === '*') {
+      i++;
+      if (glob[i + 1] === '/') {
+        i++;
+        re += '(?:.*/)?';
+      } else {
+        re += '.*';
+      }
+    } else if (c === '*') {
+      re += '[^/]*';
+    } else if (c === '?') {
+      re += '[^/]';
+    } else if (c === '{' && glob.indexOf('}', i) > i) {
+      const end = glob.indexOf('}', i);
+      re += `(?:${glob.slice(i + 1, end).split(',').map(globSource).join('|')})`;
+      i = end;
+    } else {
+      re += c.replace(/[.+^$(){}|[\]\\]/g, '\\$&');
+    }
+  }
+  return re;
+}
+
+export function render(rules, files) {
+  const header = `Project rules for ${files.map((f) => `\`${f}\``).join(', ')} (follow them in this change):`;
+  return [header, ...rules.map((r) => r.body.trim())].join('\n\n');
+}
+
+function filesFromHookInput(input) {
+  const toolInput = input.tool_input ?? {};
+  return [toolInput.file_path, toolInput.notebook_path, ...(toolInput.edits ?? []).map((e) => e.file_path)].filter(Boolean);
+}
+
+// Injects each rule once per session so repeated edits of the same kind of file stay cheap.
+function hook(stdin) {
+  const input = JSON.parse(stdin);
+  const files = filesFromHookInput(input);
+  const cwd = input.cwd ?? process.cwd();
+  const matched = matchRules(files, loadRules(), cwd);
+  const seenFile = path.join(os.tmpdir(), `ai-bootstrap-rules-${String(input.session_id ?? 'default').replace(/[^\w-]/g, '_')}.json`);
+  let seen = [];
+  try {
+    seen = JSON.parse(fs.readFileSync(seenFile, 'utf8'));
+  } catch {}
+  const fresh = matched.filter((r) => !seen.includes(r.name));
+  if (!fresh.length) return;
+  fs.writeFileSync(seenFile, JSON.stringify([...seen, ...fresh.map((r) => r.name)]));
+  process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: render(fresh, files.map((f) => path.relative(ROOT, path.resolve(cwd, f)).split(path.sep).join('/'))) } }));
+}
+
+function cli(args) {
+  const rules = loadRules();
+  if (args[0] === '--list') {
+    for (const r of rules) console.log(`${r.name}: ${r.globs.join(', ')}${r.description ? ` — ${r.description}` : ''}`);
+    return 0;
+  }
+  if (!args.length || args[0].startsWith('-')) {
+    console.error('usage: node .ai-bootstrap/rules.mjs <file...> | --list | --hook');
+    return 1;
+  }
+  const matched = matchRules(args, rules);
+  console.log(matched.length ? render(matched, args) : 'No file-specific rules apply to these files.');
+  return 0;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const args = process.argv.slice(2);
+  if (args[0] === '--hook') {
+    // A failing hook must never block the edit: report on stderr and exit 0.
+    try {
+      hook(fs.readFileSync(0, 'utf8'));
+    } catch (error) {
+      console.error(`ai-bootstrap rules hook: ${error.message}`);
+    }
+  } else {
+    process.exitCode = cli(args);
+  }
+}

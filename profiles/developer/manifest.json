@@ -1,0 +1,15 @@
+{
+  "$schema": "../../schemas/manifest.schema.json",
+  "name": "developer",
+  "description": "Everyday developer workflow: commits, tests, debugging, pull requests, plus language rules picked by the files being edited",
+  "version": "0.1.0",
+  "extends": ["base"],
+  "agents": ["agents/test-writer.md"],
+  "skills": [
+    "skills/commit-message",
+    "skills/write-tests",
+    "skills/debug",
+    "skills/pull-request"
+  ],
+  "rules": ["rules/typescript.md"]
+}

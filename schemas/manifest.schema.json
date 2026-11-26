@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ai-bootstrap/schemas/manifest.schema.json",
+  "title": "ai-bootstrap profile manifest",
+  "type": "object",
+  "required": ["name", "description"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "name": {
+      "description": "Profile name; must equal the profile directory name.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "description": { "type": "string", "minLength": 1 },
+    "version": { "type": "string" },
+    "extends": {
+      "description": "Profiles installed before this one. Same-named items here override theirs.",
+      "type": "array",
+      "items": { "type": "string" },
+      "uniqueItems": true
+    },
+    "targets": {
+      "description": "Default targets when --target is not given.",
+      "type": "array",
+      "items": { "enum": ["claude", "copilot", "agents-md"] },
+      "uniqueItems": true
+    },
+    "agents": {
+      "description": "Agent .md files, relative to the profile directory.",
+      "type": "array",
+      "items": { "type": "string", "pattern": "\\.md$" }
+    },
+    "skills": {
+      "description": "Skill directories containing SKILL.md, relative to the profile directory.",
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "rules": {
+      "description": "Rule .md files, relative to the profile directory. Frontmatter \"globs\" scopes a rule to matching files.",
+      "type": "array",
+      "items": { "type": "string", "pattern": "\\.md$" }
+    }
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "$schema": "../../schemas/manifest.schema.json",
+  "name": "base",
+  "description": "Common engineering rules and a code reviewer agent",
+  "version": "0.1.0",
+  "agents": ["agents/code-reviewer.md"],
+  "rules": ["rules/engineering.md"]
+}
