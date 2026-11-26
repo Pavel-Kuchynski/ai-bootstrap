@@ -10,7 +10,7 @@ const RULES_COMMAND = 'node .ai-bootstrap/rules.mjs';
 // or hooks merged into a settings file.
 export const TARGETS = {
   claude: {
-    label: 'Claude Code (also used by CodeMie Code)',
+    label: 'Claude Code / CodeMie Code (.claude/)',
     render: ({ agents, skills, rules }) => [
       ...agents.map((a) => file(`.claude/agents/${a.name}.md`, a.text)),
       ...skills.flatMap((s) => skillFiles('.claude/skills', s)),
@@ -24,7 +24,7 @@ export const TARGETS = {
     ],
   },
   copilot: {
-    label: 'GitHub Copilot',
+    label: 'GitHub Copilot (.github/)',
     render: ({ agents, skills, rules }) => {
       const global = rules.filter((r) => !globsOf(r));
       return [
@@ -44,7 +44,7 @@ export const TARGETS = {
     },
   },
   'agents-md': {
-    label: 'AGENTS.md (CodeMie, Codex, Cursor and other AGENTS.md-aware tools)',
+    label: 'Other agents that read AGENTS.md: Codex, Cursor, ... (AGENTS.md)',
     // Scoped rules are not inlined: the agent fetches them for the files it is about to edit.
     render: ({ rules }) => {
       const global = rules.filter((r) => !globsOf(r));

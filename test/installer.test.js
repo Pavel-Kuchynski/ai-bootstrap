@@ -21,7 +21,7 @@ afterEach(() => fs.rmSync(cwd, { recursive: true, force: true }));
 
 describe('install', () => {
   it('writes every target and a lock file', () => {
-    install({ cwd, profiles: ['developer'] });
+    install({ cwd, profiles: ['developer'], targets: TARGET_NAMES });
 
     assert.ok(exists('.claude/agents/code-reviewer.md'));
     assert.ok(exists('.claude/agents/test-writer.md'));
@@ -46,6 +46,22 @@ describe('install', () => {
     assert.deepEqual(lock.targets, TARGET_NAMES);
     assert.deepEqual(lock.blocks, ['.github/copilot-instructions.md', 'AGENTS.md']);
     assert.deepEqual(lock.hooks, ['.claude/settings.json']);
+  });
+
+  it('requires targets on the first install and reuses them later', () => {
+    assert.throws(() => install({ cwd, profiles: ['base'] }), /--target/);
+    install({ cwd, profiles: ['base'], targets: ['copilot'] });
+    install({ cwd, profiles: ['developer'] });
+    assert.deepEqual(readLock(cwd).targets, ['copilot']);
+    assert.ok(!exists('.claude'));
+    assert.ok(!exists('AGENTS.md'));
+  });
+
+  it('asks for --target when there is no terminal to prompt in', () => {
+    const cli = spawnSync(process.execPath, [path.resolve('bin/ai-bootstrap.js'), 'install', 'base', '-C', cwd], { input: '', encoding: 'utf8' });
+    assert.equal(cli.status, 1);
+    assert.match(cli.stderr, /--target claude/);
+    assert.deepEqual(fs.readdirSync(cwd), []);
   });
 
   it('respects --target and is idempotent', () => {
@@ -77,7 +93,7 @@ describe('install', () => {
   });
 
   it('uninstall removes only what the profile brought and cleans empty dirs', () => {
-    install({ cwd, profiles: ['base'] });
+    install({ cwd, profiles: ['base'], targets: TARGET_NAMES });
     install({ cwd, profiles: ['developer'] });
     uninstall({ cwd, profiles: ['developer'] });
 
@@ -119,7 +135,7 @@ describe('rules hook', () => {
   });
 
   it('is not installed when there are no file-specific rules', () => {
-    install({ cwd, profiles: ['base'] });
+    install({ cwd, profiles: ['base'], targets: TARGET_NAMES });
     assert.ok(!exists('.claude/settings.json'));
     assert.ok(!exists('.ai-bootstrap'));
   });
