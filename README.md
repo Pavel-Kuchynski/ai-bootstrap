@@ -1,26 +1,26 @@
 # ai-bootstrap
 
-Каталог агентов, скилов и правил для AI-ассистентов, сгруппированных в профили. Устанавливается в любой репозиторий одной командой через npm.
+A catalog of agents, skills and rules for AI assistants, grouped into profiles. Installs into any repository with a single command via npm.
 
 ```bash
-npx @pavel-kuchynski/ai-bootstrap list                  # доступные профили
-npx @pavel-kuchynski/ai-bootstrap install developer     # установить профиль (вместе с base), спросит инструменты
-npx @pavel-kuchynski/ai-bootstrap install base -t claude  # без вопроса: только под Claude Code
-npx @pavel-kuchynski/ai-bootstrap install base --dry-run  # показать изменения без записи
-npx @pavel-kuchynski/ai-bootstrap status                # что установлено и что изменено локально
-npx @pavel-kuchynski/ai-bootstrap sync                  # перегенерировать после обновления пакета
-npx @pavel-kuchynski/ai-bootstrap uninstall developer   # удалить профиль (--all — всё)
+npx @pavel-kuchynski/ai-bootstrap list                  # available profiles
+npx @pavel-kuchynski/ai-bootstrap install developer     # install a profile (together with base), asks which tools to use
+npx @pavel-kuchynski/ai-bootstrap install base -t claude  # no prompt: Claude Code only
+npx @pavel-kuchynski/ai-bootstrap install base --dry-run  # show changes without writing
+npx @pavel-kuchynski/ai-bootstrap status                # what is installed and what was changed locally
+npx @pavel-kuchynski/ai-bootstrap sync                  # regenerate after updating the package
+npx @pavel-kuchynski/ai-bootstrap uninstall developer   # remove a profile (--all removes everything)
 ```
 
-На npm есть чужой пакет с именем `ai-bootstrap`. Поэтому пакет scoped и `npx ai-bootstrap` без scope писать нельзя: он скачает чужой код. Сама команда после установки называется `ai-bootstrap`.
+There is a third-party package named `ai-bootstrap` on npm. That is why this package is scoped, and `npx ai-bootstrap` without the scope must not be used: it would download someone else's code. After installation the command itself is called `ai-bootstrap`.
 
-## Запуск без публикации в npm
+## Running without publishing to npm
 
-Все команды выполняются в репозитории, куда ставятся агенты. Пример: `C:\programm\demo_session`.
+All commands are run in the repository where the agents will be installed. Example: `C:\programm\demo_session`.
 
-### `npm link`: для разработки ai-bootstrap
+### `npm link`: for developing ai-bootstrap
 
-Создаёт глобальную ссылку на рабочую копию. Правки в профилях и коде действуют сразу, без пересборки.
+Creates a global link to the working copy. Changes to profiles and code take effect immediately, without rebuilding.
 
 ```powershell
 cd C:\programm\ai-bootstrap
@@ -31,48 +31,48 @@ ai-bootstrap list
 ai-bootstrap install developer
 ```
 
-Убрать ссылку: `npm unlink -g @pavel-kuchynski/ai-bootstrap`.
+Remove the link: `npm unlink -g @pavel-kuchynski/ai-bootstrap`.
 
-### `npm pack`: проверить пакет в том виде, в каком его опубликуют
+### `npm pack`: check the package the way it will be published
 
-В архив попадают только файлы из `files` в `package.json`. Так видно, не забыт ли какой-то файл.
+Only files listed in `files` in `package.json` end up in the archive. This shows whether any file was forgotten.
 
 ```powershell
 cd C:\programm\ai-bootstrap
-npm pack                     # создаёт pavel-kuchynski-ai-bootstrap-0.1.0.tgz
+npm pack                     # creates pavel-kuchynski-ai-bootstrap-0.1.0.tgz
 
 cd C:\programm\demo_session
 npx --package C:\programm\ai-bootstrap\pavel-kuchynski-ai-bootstrap-0.1.0.tgz ai-bootstrap install developer
 ```
 
-`--package` обязателен: `npx <путь к .tgz>` без него ничего не запускает.
+`--package` is required: `npx <path to .tgz>` without it runs nothing.
 
-### Verdaccio: локальный npm-registry
+### Verdaccio: local npm registry
 
-Нужен, чтобы проверить ровно ту команду, которую будут запускать пользователи (`npx @pavel-kuchynski/ai-bootstrap ...`).
+Needed to test exactly the command that users will run (`npx @pavel-kuchynski/ai-bootstrap ...`).
 
 ```powershell
-npx verdaccio                                         # в отдельном терминале, registry на http://localhost:4873
+npx verdaccio                                         # in a separate terminal, registry at http://localhost:4873
 
 cd C:\programm\ai-bootstrap
-npm adduser --registry http://localhost:4873          # один раз, любой логин и пароль
-npm publish --registry http://localhost:4873          # для новой публикации повышайте "version"
+npm adduser --registry http://localhost:4873          # once, any login and password
+npm publish --registry http://localhost:4873          # for a new publish, bump "version"
 
 cd C:\programm\demo_session
 npx --registry http://localhost:4873 @pavel-kuchynski/ai-bootstrap install developer
 ```
 
-### Прямо с GitHub
+### Straight from GitHub
 
 ```powershell
 npx --allow-git=all github:Pavel-Kuchynski/ai-bootstrap install developer
 ```
 
-В npm 12 загрузка пакетов из git по умолчанию запрещена (`EALLOWGIT`), поэтому нужен флаг `--allow-git=all`. npm клонирует репозиторий через git с вашими учётными данными, так что приватный репозиторий тоже подходит. Архив `https://github.com/.../archive/...tar.gz` для приватного репозитория не подойдёт: npm скачивает его без авторизации и получает 404. К тому же для архивов нужен ещё флаг `--allow-remote=all`.
+In npm 12, installing packages from git is forbidden by default (`EALLOWGIT`), so the `--allow-git=all` flag is required. npm clones the repository via git using your credentials, so a private repository works too. A `https://github.com/.../archive/...tar.gz` archive won't work for a private repository: npm downloads it without authorization and gets a 404. Archives also require the `--allow-remote=all` flag.
 
-## Выбор инструментов
+## Choosing tools
 
-При первой установке CLI спрашивает, с какими инструментами работают в репозитории, и ставит файлы только для них:
+On the first installation the CLI asks which AI tools are used in the repository and installs files only for them:
 
 ```
 Which AI tools do you use in this repository?
@@ -82,26 +82,26 @@ Which AI tools do you use in this repository?
 Enter numbers separated by commas (e.g. 1 or 1,3):
 ```
 
-Выбор сохраняется в `.ai-bootstrap.lock.json`, следующие `install` и `sync` его используют. Поменять выбор можно через `--target`, например `install developer -t claude,copilot`: файлы для убранных инструментов будут удалены. Без терминала (CI, скрипты) `--target` обязателен.
+The choice is saved in `.ai-bootstrap.lock.json`, and the following `install` and `sync` commands use it. You can change the choice with `--target`, for example `install developer -t claude,copilot`: files for tools that were removed from the list will be deleted. Without a terminal (CI, scripts) `--target` is required.
 
-## Куда что устанавливается
+## Where things are installed
 
-| Что | `claude` (Claude Code, CodeMie Code) | `copilot` (GitHub Copilot) | `agents-md` (CodeMie, Codex, Cursor и др.) |
+| What | `claude` (Claude Code, CodeMie Code) | `copilot` (GitHub Copilot) | `agents-md` (CodeMie, Codex, Cursor, etc.) |
 |---|---|---|---|
-| Агенты | `.claude/agents/<name>.md` | `.github/agents/<name>.agent.md` | — |
-| Скилы | `.claude/skills/<name>/` | `.github/skills/<name>/` | — |
-| Правила без `globs` | `.claude/rules/<name>.md` | блок в `.github/copilot-instructions.md` | блок в `AGENTS.md` |
-| Правила с `globs` | `.claude/rules/<name>.md` с `paths:` + хук в `.claude/settings.json` | `.github/instructions/<name>.instructions.md` с `applyTo:` | `.ai-bootstrap/rules.mjs` + инструкция в `AGENTS.md` |
+| Agents | `.claude/agents/<name>.md` | `.github/agents/<name>.agent.md` | — |
+| Skills | `.claude/skills/<name>/` | `.github/skills/<name>/` | — |
+| Rules without `globs` | `.claude/rules/<name>.md` | block in `.github/copilot-instructions.md` | block in `AGENTS.md` |
+| Rules with `globs` | `.claude/rules/<name>.md` with `paths:` + hook in `.claude/settings.json` | `.github/instructions/<name>.instructions.md` with `applyTo:` | `.ai-bootstrap/rules.mjs` + instruction in `AGENTS.md` |
 
-Целевые пути задаются в `src/targets.js`. Новая цель добавляется туда же.
+Target paths are defined in `src/targets.js`. A new target is added there too.
 
-Для Copilot у агента остаются только `name` и `description`: имена инструментов и моделей в Claude Code и Copilot разные, поэтому `tools`/`model` не переносятся.
+For Copilot, an agent keeps only `name` and `description`: tool and model names differ between Claude Code and Copilot, so `tools`/`model` are not carried over.
 
-Если `AGENTS.md` или `copilot-instructions.md` уже существуют, ai-bootstrap управляет только блоком между `<!-- ai-bootstrap:begin -->` и `<!-- ai-bootstrap:end -->`, остальной текст файла не трогает.
+If `AGENTS.md` or `copilot-instructions.md` already exist, ai-bootstrap manages only the block between `<!-- ai-bootstrap:begin -->` and `<!-- ai-bootstrap:end -->` and leaves the rest of the file untouched.
 
-## Правила по файлам, которые правит агент
+## Rules for files the agent edits
 
-У правила может быть поле `globs` во frontmatter. Тогда оно действует только для подходящих файлов и не занимает контекст, пока агент с ними не работает:
+A rule can have a `globs` field in its frontmatter. Then it applies only to matching files and takes no context while the agent isn't working with them:
 
 ```markdown
 ---
@@ -110,42 +110,42 @@ globs: ["**/*.ts", "**/*.mts"]
 ---
 ```
 
-Для таких правил в репозиторий ставятся `.ai-bootstrap/rules.mjs` и индекс `.ai-bootstrap/rules.json`:
+For such rules, `.ai-bootstrap/rules.mjs` and the index `.ai-bootstrap/rules.json` are installed into the repository:
 
 ```bash
-node .ai-bootstrap/rules.mjs src/server.ts docs/api.md   # правила для этих файлов
-node .ai-bootstrap/rules.mjs --list                      # все правила по файлам и их glob
+node .ai-bootstrap/rules.mjs src/server.ts docs/api.md   # rules for these files
+node .ai-bootstrap/rules.mjs --list                      # all rules with their files and globs
 ```
 
-- **Claude Code.** В `.claude/settings.json` добавляется хук `PreToolUse` на `Edit|Write|MultiEdit|NotebookEdit`. Перед правкой хук берёт путь из `tool_input.file_path` и передаёт подходящие правила агенту через `additionalContext`. Каждое правило передаётся один раз за сессию. Ошибка в хуке правку не блокирует. Остальное содержимое `settings.json` не меняется: свой хук ai-bootstrap находит по пути `.ai-bootstrap/` в команде.
-- **CodeMie, Codex и др. (AGENTS.md).** Правила по файлам не вставляются в `AGENTS.md`. Вместо этого там есть инструкция вызывать скрипт перед правкой и список правил с их glob.
-- **Copilot** применяет `applyTo` сам, скрипт ему не нужен.
+- **Claude Code.** A `PreToolUse` hook on `Edit|Write|MultiEdit|NotebookEdit` is added to `.claude/settings.json`. Before an edit, the hook takes the path from `tool_input.file_path` and passes the matching rules to the agent via `additionalContext`. Each rule is passed once per session. An error in the hook does not block the edit. The rest of `settings.json` is not changed: ai-bootstrap's own hook is found by the `.ai-bootstrap/` path in its command.
+- **CodeMie, Codex, etc. (AGENTS.md).** Per-file rules are not inserted into `AGENTS.md`. Instead, it contains an instruction to call the script before editing, plus a list of rules with their globs.
+- **Copilot** applies `applyTo` itself, so it doesn't need the script.
 
-Glob задаётся относительно корня репозитория: `**`, `*`, `?`, `{a,b}`. Glob без `/` сравнивается и с именем файла в любой папке, поэтому `*.ts` работает как `**/*.ts`. Нужен Node.js в окружении агента.
+The glob is relative to the repository root: `**`, `*`, `?`, `{a,b}`. A glob without `/` is also matched against the file name in any folder, so `*.ts` works like `**/*.ts`. Node.js is required in the agent's environment.
 
-## Lock-файл и конфликты
+## Lock file and conflicts
 
-В целевом репозитории создаётся `.ai-bootstrap.lock.json`: установленные профили, цели и хэши всех записанных файлов. Его стоит коммитить. По нему:
+The target repository gets `.ai-bootstrap.lock.json`: the installed profiles, targets, and hashes of all written files. Commit it. It is used to:
 
-- `sync` и `uninstall` знают, какие файлы принадлежат ai-bootstrap, и удаляют лишние;
-- файлы, изменённые вручную, или чужие файлы по тем же путям не перезаписываются. Команда завершается с ошибкой и ничего не пишет, пока не передан `--force`.
+- let `sync` and `uninstall` know which files belong to ai-bootstrap, and remove the extra ones;
+- avoid overwriting files that were modified by hand or foreign files at the same paths. The command fails and writes nothing until `--force` is passed.
 
-## Структура репозитория
+## Repository structure
 
 ```
 profiles/
   <profile>/
-    manifest.json        # манифест профиля
-    agents/<name>.md     # субагенты (frontmatter: name, description, tools, model)
-    skills/<name>/SKILL.md (+ любые вспомогательные файлы скила)
-    rules/<name>.md      # правила (frontmatter: description, globs — необязательно)
+    manifest.json        # profile manifest
+    agents/<name>.md     # subagents (frontmatter: name, description, tools, model)
+    skills/<name>/SKILL.md (+ any auxiliary skill files)
+    rules/<name>.md      # rules (frontmatter: description, globs — optional)
 schemas/manifest.schema.json
-src/                     # CLI и установщик, без внешних зависимостей
-  runtime/rules.mjs      # скрипт выбора правил, копируется в целевой репозиторий
+src/                     # CLI and installer, no external dependencies
+  runtime/rules.mjs      # rule selection script, copied into the target repository
 test/
 ```
 
-### Манифест
+### Manifest
 
 ```json
 {
@@ -160,15 +160,15 @@ test/
 }
 ```
 
-- `name` должен совпадать с именем папки профиля.
-- Пути указываются относительно папки профиля.
-- `extends`: родительские профили ставятся первыми. Одноимённый агент, скил или правило в дочернем профиле переопределяет родительский.
-- Имена (файл агента или правила, папка скила) пишутся в kebab-case. `name` во frontmatter, если указан, должен совпадать с именем файла или папки.
+- `name` must match the profile folder name.
+- Paths are relative to the profile folder.
+- `extends`: parent profiles are installed first. An agent, skill, or rule with the same name in a child profile overrides the parent's.
+- Names (agent or rule file, skill folder) use kebab-case. If `name` is specified in frontmatter, it must match the file or folder name.
 
-### Добавить профиль
+### Adding a profile
 
-1. Создать `profiles/<name>/manifest.json` и файлы.
-2. `npm run validate`: проверяет все профили и рендерит их под все цели.
+1. Create `profiles/<name>/manifest.json` and the files.
+2. `npm run validate`: checks all profiles and renders them for all targets.
 3. `npm test`.
 
-Требуется Node.js 20+.
+Requires Node.js 20+.
