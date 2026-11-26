@@ -6,7 +6,7 @@
 //   node .ai-bootstrap/rules.mjs --hook      Claude Code PreToolUse hook (reads the hook JSON from stdin)
 //
 // Rules are read from rules.json next to this file. Do not edit either file by hand:
-// change the rule in the ai-bootstrap profile and run `npx ai-bootstrap sync`.
+// change the rule in the ai-bootstrap profile and run `npx @pavel-kuchynski/ai-bootstrap sync`.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

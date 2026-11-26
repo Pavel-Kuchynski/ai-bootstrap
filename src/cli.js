@@ -1,8 +1,9 @@
 import path from 'node:path';
+import readline from 'node:readline';
 import { parseArgs } from 'node:util';
 import { KINDS, listProfiles, loadManifest } from './catalog.js';
 import { LOCK_FILE, drift, install, plan, readLock, sync, uninstall } from './installer.js';
-import { TARGET_NAMES } from './targets.js';
+import { TARGETS, TARGET_NAMES } from './targets.js';
 
 const HELP = `Usage: ai-bootstrap <command> [options]
 
@@ -15,8 +16,8 @@ Commands:
   validate                  Check every profile in this package
 
 Options:
-  -t, --target <list>       Targets, comma separated: ${TARGET_NAMES.join(', ')}
-                            Default: the profile's "targets", else all
+  -t, --target <list>       Tools to install for, comma separated: ${TARGET_NAMES.join(', ')}
+                            Asked interactively on the first install; later installs reuse the choice
   -C, --dir <path>          Repository to install into (default: current directory)
   -n, --dry-run             Show what would change without writing
   -f, --force               Overwrite files that were changed locally or not created by ai-bootstrap
@@ -25,7 +26,7 @@ Options:
 
 const SYMBOLS = { create: '+', update: '~', remove: '-' };
 
-export function main(argv) {
+export async function main(argv) {
   const { values, positionals } = parseArgs({
     args: argv,
     allowPositionals: true,
@@ -52,7 +53,7 @@ export function main(argv) {
       return list();
     case 'install':
       if (!args.length) throw new Error('install: specify at least one profile (see `ai-bootstrap list`)');
-      return report(install({ ...options, profiles: args, targets }), options.dryRun);
+      return report(install({ ...options, profiles: args, targets: targets ?? (await askTargets(cwd)) }), options.dryRun);
     case 'uninstall':
       if (!args.length && !values.all) throw new Error('uninstall: specify profiles or --all');
       return report(uninstall({ ...options, profiles: args, all: values.all }), options.dryRun);
@@ -65,6 +66,29 @@ export function main(argv) {
     default:
       throw new Error(`unknown command "${command}"\n\n${HELP}`);
   }
+}
+
+// Only asked on the first install: afterwards the choice is kept in the lock file.
+async function askTargets(cwd) {
+  if (readLock(cwd).targets.length) return undefined;
+  if (!process.stdin.isTTY) throw new Error(`choose the tools to install for with --target (${TARGET_NAMES.join(', ')}), e.g. --target claude`);
+  console.log('Which AI tools do you use in this repository?');
+  TARGET_NAMES.forEach((name, i) => console.log(`  ${i + 1}) ${TARGETS[name].label}`));
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  rl.setPrompt('Enter numbers separated by commas (e.g. 1 or 1,3): ');
+  rl.prompt();
+  try {
+    // The async iterator buffers lines, so pasted or piped answers are not lost.
+    for await (const answer of rl) {
+      const picked = answer.split(/[s,]+/).filter(Boolean).map((v) => TARGET_NAMES[Number(v) - 1] ?? (TARGET_NAMES.includes(v) ? v : null));
+      if (picked.length && picked.every(Boolean)) return [...new Set(picked)];
+      console.log(`  please enter numbers from 1 to ${TARGET_NAMES.length}`);
+      rl.prompt();
+    }
+  } finally {
+    rl.close();
+  }
+  throw new Error('no tools chosen');
 }
 
 function list() {

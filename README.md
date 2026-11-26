@@ -3,16 +3,86 @@
 Каталог агентов, скилов и правил для AI-ассистентов, сгруппированных в профили. Устанавливается в любой репозиторий одной командой через npm.
 
 ```bash
-npx ai-bootstrap list                          # доступные профили
-npx ai-bootstrap install developer          # установить профиль (вместе с base через extends)
-npx ai-bootstrap install base -t claude        # только под Claude Code
-npx ai-bootstrap install base --dry-run        # показать изменения без записи
-npx ai-bootstrap status                        # что установлено и что изменено локально
-npx ai-bootstrap sync                          # перегенерировать после обновления пакета
-npx ai-bootstrap uninstall developer        # удалить профиль (--all — всё)
+npx @pavel-kuchynski/ai-bootstrap list                  # доступные профили
+npx @pavel-kuchynski/ai-bootstrap install developer     # установить профиль (вместе с base), спросит инструменты
+npx @pavel-kuchynski/ai-bootstrap install base -t claude  # без вопроса: только под Claude Code
+npx @pavel-kuchynski/ai-bootstrap install base --dry-run  # показать изменения без записи
+npx @pavel-kuchynski/ai-bootstrap status                # что установлено и что изменено локально
+npx @pavel-kuchynski/ai-bootstrap sync                  # перегенерировать после обновления пакета
+npx @pavel-kuchynski/ai-bootstrap uninstall developer   # удалить профиль (--all — всё)
 ```
 
-Пока пакет не опубликован, ставится прямо из git: `npx github:<org>/ai-bootstrap install base`.
+На npm есть чужой пакет с именем `ai-bootstrap`. Поэтому пакет scoped и `npx ai-bootstrap` без scope писать нельзя: он скачает чужой код. Сама команда после установки называется `ai-bootstrap`.
+
+## Запуск без публикации в npm
+
+Все команды выполняются в репозитории, куда ставятся агенты. Пример: `C:\programm\demo_session`.
+
+### `npm link`: для разработки ai-bootstrap
+
+Создаёт глобальную ссылку на рабочую копию. Правки в профилях и коде действуют сразу, без пересборки.
+
+```powershell
+cd C:\programm\ai-bootstrap
+npm link
+
+cd C:\programm\demo_session
+ai-bootstrap list
+ai-bootstrap install developer
+```
+
+Убрать ссылку: `npm unlink -g @pavel-kuchynski/ai-bootstrap`.
+
+### `npm pack`: проверить пакет в том виде, в каком его опубликуют
+
+В архив попадают только файлы из `files` в `package.json`. Так видно, не забыт ли какой-то файл.
+
+```powershell
+cd C:\programm\ai-bootstrap
+npm pack                     # создаёт pavel-kuchynski-ai-bootstrap-0.1.0.tgz
+
+cd C:\programm\demo_session
+npx --package C:\programm\ai-bootstrap\pavel-kuchynski-ai-bootstrap-0.1.0.tgz ai-bootstrap install developer
+```
+
+`--package` обязателен: `npx <путь к .tgz>` без него ничего не запускает.
+
+### Verdaccio: локальный npm-registry
+
+Нужен, чтобы проверить ровно ту команду, которую будут запускать пользователи (`npx @pavel-kuchynski/ai-bootstrap ...`).
+
+```powershell
+npx verdaccio                                         # в отдельном терминале, registry на http://localhost:4873
+
+cd C:\programm\ai-bootstrap
+npm adduser --registry http://localhost:4873          # один раз, любой логин и пароль
+npm publish --registry http://localhost:4873          # для новой публикации повышайте "version"
+
+cd C:\programm\demo_session
+npx --registry http://localhost:4873 @pavel-kuchynski/ai-bootstrap install developer
+```
+
+### Прямо с GitHub
+
+```powershell
+npx --allow-git=all github:Pavel-Kuchynski/ai-bootstrap install developer
+```
+
+В npm 12 загрузка пакетов из git по умолчанию запрещена (`EALLOWGIT`), поэтому нужен флаг `--allow-git=all`. npm клонирует репозиторий через git с вашими учётными данными, так что приватный репозиторий тоже подходит. Архив `https://github.com/.../archive/...tar.gz` для приватного репозитория не подойдёт: npm скачивает его без авторизации и получает 404. К тому же для архивов нужен ещё флаг `--allow-remote=all`.
+
+## Выбор инструментов
+
+При первой установке CLI спрашивает, с какими инструментами работают в репозитории, и ставит файлы только для них:
+
+```
+Which AI tools do you use in this repository?
+  1) Claude Code / CodeMie Code (.claude/)
+  2) GitHub Copilot (.github/)
+  3) Other agents that read AGENTS.md: Codex, Cursor, ... (AGENTS.md)
+Enter numbers separated by commas (e.g. 1 or 1,3):
+```
+
+Выбор сохраняется в `.ai-bootstrap.lock.json`, следующие `install` и `sync` его используют. Поменять выбор можно через `--target`, например `install developer -t claude,copilot`: файлы для убранных инструментов будут удалены. Без терминала (CI, скрипты) `--target` обязателен.
 
 ## Куда что устанавливается
 
@@ -84,7 +154,6 @@ test/
   "description": "Node.js/TypeScript backend",
   "version": "0.1.0",
   "extends": ["base"],
-  "targets": ["claude", "copilot"],
   "agents": ["agents/test-writer.md"],
   "skills": [],
   "rules": ["rules/typescript.md"]
@@ -94,7 +163,6 @@ test/
 - `name` должен совпадать с именем папки профиля.
 - Пути указываются относительно папки профиля.
 - `extends`: родительские профили ставятся первыми. Одноимённый агент, скил или правило в дочернем профиле переопределяет родительский.
-- `targets`: цели по умолчанию, если не передан `--target`. Если поле не задано, ставятся все цели.
 - Имена (файл агента или правила, папка скила) пишутся в kebab-case. `name` во frontmatter, если указан, должен совпадать с именем файла или папки.
 
 ### Добавить профиль

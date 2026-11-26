@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 import { main } from '../src/cli.js';
 
-try {
-  process.exitCode = main(process.argv.slice(2));
-} catch (error) {
-  console.error(`error: ${error.message}`);
-  process.exitCode = 1;
-}
+main(process.argv.slice(2)).then(
+  (code) => (process.exitCode = code),
+  (error) => {
+    console.error(`error: ${error.message}`);
+    process.exitCode = 1;
+  },
+);

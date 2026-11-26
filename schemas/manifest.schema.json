@@ -20,12 +20,6 @@
       "items": { "type": "string" },
       "uniqueItems": true
     },
-    "targets": {
-      "description": "Default targets when --target is not given.",
-      "type": "array",
-      "items": { "enum": ["claude", "copilot", "agents-md"] },
-      "uniqueItems": true
-    },
     "agents": {
       "description": "Agent .md files, relative to the profile directory.",
       "type": "array",

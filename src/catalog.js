@@ -2,7 +2,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseFrontmatter } from './frontmatter.js';
-import { TARGET_NAMES } from './targets.js';
 
 export const PACKAGE_ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const PROFILES_DIR = path.join(PACKAGE_ROOT, 'profiles');
@@ -29,7 +28,7 @@ export function loadManifest(name, dir = PROFILES_DIR) {
   }
   const errors = validateManifest(manifest, name);
   if (errors.length) throw new Error(`profile "${name}": ${errors.join('; ')}`);
-  return { extends: [], targets: [], agents: [], skills: [], rules: [], ...manifest, dir: path.dirname(file) };
+  return { extends: [], agents: [], skills: [], rules: [], ...manifest, dir: path.dirname(file) };
 }
 
 function validateManifest(m, dirName) {
@@ -37,13 +36,10 @@ function validateManifest(m, dirName) {
   if (m.name !== dirName) errors.push(`"name" must equal the directory name "${dirName}"`);
   if (typeof m.description !== 'string' || !m.description) errors.push('"description" is required');
   if (m.version !== undefined && typeof m.version !== 'string') errors.push('"version" must be a string');
-  for (const key of ['extends', 'targets', ...KINDS]) {
+  for (const key of ['extends', ...KINDS]) {
     if (m[key] !== undefined && !(Array.isArray(m[key]) && m[key].every((v) => typeof v === 'string'))) {
       errors.push(`"${key}" must be an array of strings`);
     }
-  }
-  for (const target of m.targets ?? []) {
-    if (!TARGET_NAMES.includes(target)) errors.push(`unknown target "${target}" (known: ${TARGET_NAMES.join(', ')})`);
   }
   return errors;
 }

@@ -45,11 +45,9 @@ export function install({ cwd, profiles, targets, profilesDir = PROFILES_DIR, ..
   if (unknown.length) throw new Error(`unknown target ${unknown.join(', ')} (known: ${TARGET_NAMES.join(', ')})`);
   const lock = readLock(cwd);
   const nextProfiles = unique([...lock.profiles, ...profiles]);
-  let nextTargets = targets?.length ? targets : lock.targets;
-  if (!nextTargets.length) {
-    const declared = resolveProfiles(profiles, profilesDir).flatMap((m) => m.targets);
-    nextTargets = declared.length ? unique(declared) : TARGET_NAMES;
-  }
+  // Targets are the user's choice: given explicitly, or the ones chosen at the first install.
+  const nextTargets = targets?.length ? unique(targets) : lock.targets;
+  if (!nextTargets.length) throw new Error(`choose the tools to install for with --target (${TARGET_NAMES.join(', ')})`);
   return apply({ cwd, lock, profiles: nextProfiles, targets: nextTargets, profilesDir, ...options });
 }
 
@@ -178,7 +176,7 @@ function setHooks(settings, entries) {
 function setBlock(text, content) {
   const stripped = text.replace(BLOCK, '\n');
   if (content === undefined) return stripped.trim() ? `${stripped.trim()}\n` : null;
-  const block = `${BEGIN}\n<!-- Managed by ai-bootstrap: edits inside this block are overwritten by \`npx ai-bootstrap sync\`. -->\n\n${content.trim()}\n\n${END}`;
+  const block = `${BEGIN}\n<!-- Managed by ai-bootstrap: edits inside this block are overwritten by \`npx @pavel-kuchynski/ai-bootstrap sync\`. -->\n\n${content.trim()}\n\n${END}`;
   if (BLOCK.test(text)) return text.replace(BLOCK, (match) => `${/^\n*/.exec(match)[0]}${block}\n`);
   return text.trim() ? `${text.trimEnd()}\n\n${block}\n` : `${block}\n`;
 }

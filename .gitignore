@@ -159,3 +159,6 @@ vite.config.ts.timestamp-*
 # IDE and local AI tool settings
 .idea/
 .codemie/
+
+# npm pack output
+*.tgz
