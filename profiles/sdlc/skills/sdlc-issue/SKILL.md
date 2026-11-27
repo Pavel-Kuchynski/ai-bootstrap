@@ -12,7 +12,7 @@ description: Этап 1 SDLC. Читает issue из GitHub, сохраняет
 - Создаёт: `.sdlc/<TICKET>/discovery/issue.md`.
 - Другие артефакты не меняй.
 
-1. Прочитай issue: `gh issue view <TICKET> --json number,title,body,labels,assignees,comments,url`. Если `gh` не установлен или нет доступа, остановись и попроси пользователя вставить текст issue.
+1. Прочитай issue: `gh issue view <TICKET> --json number,title,body,labels,assignees,comments,url`. Если `gh` не найден в текущей оболочке, попробуй другую (на Windows — PowerShell) и полный путь, например `C:\Program Files\GitHub CLI\gh.exe`. Если `gh` недоступен совсем или нет доступа, остановись и попроси пользователя вставить текст issue.
 2. Сохрани `.sdlc/<TICKET>/discovery/issue.md`:
 
    ```markdown
@@ -42,4 +42,4 @@ description: Этап 1 SDLC. Читает issue из GitHub, сохраняет
    - назначь себя: `gh issue edit <TICKET> --add-assignee @me`;
    - добавь метку: `gh issue edit <TICKET> --add-label in-progress`. Если метки нет в репозитории, создай её: `gh label create in-progress`.
    - Если в репозитории используется GitHub Projects со своим полем статуса, не меняй его сам, а скажи об этом пользователю (поддержка Projects — следующая итерация).
-4. Создай ветку от актуальной основной ветки: `<type>/<TICKET>-<short-slug>`, например `feat/42-export-csv`. Если уже есть ветка с номером тикета, переключись на неё.
+4. Создай ветку от актуальной основной ветки: `<type>/<TICKET>-<short-slug>`, например `feat/42-export-csv`. Если уже есть ветка с номером тикета, переключись на неё. Перед переключением проверь `git status`: незакоммиченные изменения не должны потеряться. После переключения убедись, что `git branch --show-current` показывает ветку тикета.

@@ -190,6 +190,22 @@ describe('profiles', () => {
   it('every bundled profile renders for every target', () => {
     for (const name of listProfiles()) plan({ profiles: [name], targets: TARGET_NAMES });
   });
+
+  it('runs every sdlc subagent on sonnet', () => {
+    const dir = path.join(import.meta.dirname, '..', 'profiles', 'sdlc', 'agents');
+    const files = fs.readdirSync(dir).filter((f) => f.endsWith('.md'));
+    assert.ok(files.length > 0);
+    for (const f of files) {
+      assert.equal(parseFrontmatter(fs.readFileSync(path.join(dir, f), 'utf8')).data.model, 'sonnet', f);
+    }
+  });
+
+  it('lists every sdlc skill folder in the manifest', () => {
+    const root = path.join(import.meta.dirname, '..', 'profiles', 'sdlc');
+    const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
+    const dirs = fs.readdirSync(path.join(root, 'skills')).map((d) => `skills/${d}`).sort();
+    assert.deepEqual([...manifest.skills].sort(), dirs);
+  });
 });
 
 describe('parseFrontmatter', () => {

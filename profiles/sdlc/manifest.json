@@ -20,6 +20,7 @@
     "skills/sdlc-implement",
     "skills/sdlc-preflight",
     "skills/sdlc-review",
-    "skills/sdlc-ship"
+    "skills/sdlc-ship",
+    "skills/sdlc-postdeploy"
   ]
 }
