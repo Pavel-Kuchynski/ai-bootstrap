@@ -1,0 +1,25 @@
+{
+  "$schema": "../../schemas/manifest.schema.json",
+  "name": "sdlc",
+  "description": "SDLC pipeline from a GitHub issue to a pull request: discovery, plan, tasks, TDD implementation, preflight, review, ship",
+  "version": "0.1.0",
+  "extends": ["developer"],
+  "agents": [
+    "agents/sdlc-explorer.md",
+    "agents/sdlc-implementer.md",
+    "agents/sdlc-verifier.md",
+    "agents/sdlc-reviewer.md"
+  ],
+  "skills": [
+    "skills/sdlc",
+    "skills/sdlc-issue",
+    "skills/sdlc-discovery",
+    "skills/sdlc-plan",
+    "skills/sdlc-plan-review",
+    "skills/sdlc-tasks",
+    "skills/sdlc-implement",
+    "skills/sdlc-preflight",
+    "skills/sdlc-review",
+    "skills/sdlc-ship"
+  ]
+}
