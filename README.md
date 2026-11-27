@@ -123,7 +123,25 @@ node .ai-bootstrap/rules.mjs --list                      # all rules with their 
 
 The glob is relative to the repository root: `**`, `*`, `?`, `{a,b}`. A glob without `/` is also matched against the file name in any folder, so `*.ts` works like `**/*.ts`. Node.js is required in the agent's environment.
 
-## Lock file and conflicts
+## Профиль `sdlc`
+
+Черновик фреймворка, который ведёт GitHub issue от чтения тикета до pull request. Расширяет `developer`. Точка входа — скил `sdlc`: он определяет текущий этап по артефактам в `.sdlc/<TICKET>/` и вызывает скил этапа.
+
+| # | Скил | Субагент | Артефакт |
+|---|------|----------|----------|
+| 1 | `sdlc-issue` | — | `discovery/issue.md`, issue в in-progress |
+| 2 | `sdlc-discovery` | `sdlc-explorer` | `discovery/code.md` |
+| 3 | `sdlc-plan` | — | `plan.md` |
+| 4 | `sdlc-plan-review` | — | `plan.md` со `status: approved` |
+| 5 | `sdlc-tasks` | — | `tasks/task<N>.md` |
+| 6 | `sdlc-implement` | `sdlc-implementer` (TDD) | код, `tasks/*` со `status: done` |
+| 7 | `sdlc-preflight` | `sdlc-verifier` | `verification/preflight.md` |
+| 8 | `sdlc-review` | `sdlc-reviewer` | `verification/final-report-N.md` |
+| 9 | `sdlc-ship` | — | коммит, push, PR |
+
+На этапах 4 и 9 работа останавливается до подтверждения разработчика. Структура `.sdlc/` и общие правила оформления артефактов описаны в `skills/sdlc/artifacts.md`. Папка `rules/` профиля оставлена под правила для имплементера и ревьюера. Нужен `gh` с авторизацией.
+
+## Lock-файл и конфликты
 
 The target repository gets `.ai-bootstrap.lock.json`: the installed profiles, targets, and hashes of all written files. Commit it. It is used to:
 
