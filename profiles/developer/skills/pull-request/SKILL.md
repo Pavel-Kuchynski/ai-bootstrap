@@ -6,8 +6,8 @@ description: Prepare a pull request title and description from the branch diff, 
 # Pull request
 
 1. Find the base branch (usually `main`) and read the changes: `git log --oneline <base>..HEAD` and `git diff <base>...HEAD`.
-2. Check that the branch is ready: no unrelated changes, no debug leftovers, tests pass. Report problems instead of hiding them in the description.
-3. Title: same format as a commit subject (see the `commit-message` skill), at most 72 characters.
+2. Check that the branch is ready: no unrelated changes, no debug leftovers, tests pass. Report problems instead of hiding them in the description. In a public repository, make sure the title and description contain no infrastructure identifiers (resource or account IDs, internal hostnames), commands with them, or secrets.
+3. Title: same format as a commit subject (see the `commit-message` skill, which follows the repository's existing style), at most 72 characters.
 4. Description:
 
    ```markdown
