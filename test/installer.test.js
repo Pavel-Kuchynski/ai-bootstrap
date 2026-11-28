@@ -39,7 +39,7 @@ describe('install', () => {
     assert.match(agentsMd, /## Engineering rules[\s\S]*## File-specific rules[\s\S]*node \.ai-bootstrap\/rules\.mjs/);
     assert.doesNotMatch(agentsMd, /## TypeScript/, 'scoped rules are fetched by the script, not inlined');
     assert.ok(exists('.ai-bootstrap/rules.mjs'));
-    assert.deepEqual(JSON.parse(read('.ai-bootstrap/rules.json')).map((r) => r.name).sort(), ['javascript', 'python', 'typescript']);
+    assert.deepEqual(JSON.parse(read('.ai-bootstrap/rules.json')).map((r) => r.name).sort(), ['javascript', 'python', 'python-aws', 'python-code-review', 'python-lambda-errors', 'python-lambda-sqs', 'python-lambda-testing', 'python-logging', 'python-naming', 'python-testing', 'typescript']);
 
     const lock = readLock(cwd);
     assert.deepEqual(lock.profiles, ['sdlc']);
