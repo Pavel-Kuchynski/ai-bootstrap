@@ -19,7 +19,7 @@ Tasks are executed strictly one at a time, in numeric order.
 1. Take the task with the lowest number whose `status` is `todo` or `in-progress`. If all tasks are `done`, development is finished: move on to `sdlc-preflight`.
 2. Check `depends_on`: all dependencies must be `done`.
 3. Set the task's `status: in-progress`.
-4. Make sure the working copy is on the ticket branch. Hand the task to the `sdlc-implementer` subagent: pass the path to the task file and to `plan.md`. If subagents are unavailable, follow its instructions yourself and record that in the plan's "Process notes". Do not take on tasks that can be handed to a subagent: the work should be checked by someone who did not do it.
+4. Make sure the working copy is on the ticket branch. Hand the task to the `sdlc-implementer` subagent: pass the path to the task file and to `plan.md` (briefing rules: point 7 of the `sdlc` skill). If subagents are unavailable, follow its instructions yourself and record that in the plan's "Process notes". Do not take on tasks that can be handed to a subagent: the work should be checked by someone who did not do it.
 5. Check the result against "Done when": run the tests yourself and look at `git diff`. If anything is not met, return the task to the subagent with specific remarks.
 6. Set `status: done` and move on to the next task.
 
