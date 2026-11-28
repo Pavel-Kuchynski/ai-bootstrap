@@ -1,56 +1,56 @@
 ---
 name: sdlc-tasks
-description: Этап 5 SDLC. Разбивает утверждённый план на последовательные подзадачи в .sdlc/<TICKET>/tasks/task<N>.md. Используй после утверждения плана.
+description: SDLC stage 5. Splits the approved plan into sequential subtasks in .sdlc/<TICKET>/tasks/task<N>.md. Use after the plan is approved.
 ---
 
-# SDLC 5: разбиение на подзадачи
+# SDLC 5: splitting into subtasks
 
-## Артефакты
+## Artifacts
 
-Артефакты тикета лежат в `.sdlc/<TICKET>/`. Структура папки и общие правила оформления — в [artifacts.md](../sdlc/artifacts.md).
+Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general formatting rules are in [artifacts.md](../sdlc/artifacts.md).
 
-- Читает: `.sdlc/<TICKET>/plan.md`, `.sdlc/<TICKET>/discovery/code.md`.
-- Создаёт: `.sdlc/<TICKET>/tasks/task<N>.md`.
-- Другие артефакты не меняй.
+- Reads: `.sdlc/<TICKET>/plan.md`, `.sdlc/<TICKET>/discovery/code.md`.
+- Creates: `.sdlc/<TICKET>/tasks/task<N>.md`.
+- Do not change other artifacts.
 
-1. Убедись, что у `plan.md` стоит `status: approved`. Если нет, вернись к `sdlc-plan-review`. Ручные шаги разработчика из плана (настройка облака, выкат) в задачи не превращай: они идут в раздел «После деплоя» этапа 10.
-2. Разбей план на задачи:
-   - одна задача — одно законченное изменение, после которого тесты проходят;
-   - задача достаточно мала, чтобы сделать её за один заход: обычно 1–5 файлов;
-   - порядок задач — порядок выполнения: сначала то, от чего зависят остальные;
-   - каждое изменение и каждый критерий приёмки из плана попадает хотя бы в одну задачу;
-   - не дроби мелкие последовательные изменения: каждая задача — отдельный запуск субагента и отдельная проверка. Для конфигурационного тикета или правки в несколько файлов без новой логики обычно хватает 1–2 задач. Отдельной задачей стоит делать то, что должно лечь отдельным коммитом или проверяется отдельно (например, массовое форматирование отдельно от правок логики);
-   - если задача проверяет, что проверка падает (негативный тест CI, линтера, хука), пропиши способ без правки отслеживаемых файлов: временный файл вне индекса или отдельная ветка, которая не сливается.
-3. Запиши каждую задачу в `.sdlc/<TICKET>/tasks/task<N>.md`, нумерация с 1:
+1. Make sure `plan.md` has `status: approved`. If not, go back to `sdlc-plan-review`. Do not turn the developer's manual steps from the plan (cloud setup, rollout) into tasks: they go into the "Post-deploy" section of stage 10.
+2. Split the plan into tasks:
+   - one task is one complete change after which the tests pass;
+   - a task is small enough to finish in one pass: usually 1-5 files;
+   - the order of tasks is the order of execution: first whatever the others depend on;
+   - every change and every acceptance criterion from the plan lands in at least one task;
+   - do not split small sequential changes: each task means a separate subagent run and a separate check. For a configuration ticket or an edit to a few files without new logic, 1-2 tasks are usually enough. Make something a separate task when it should go into a separate commit or is verified separately (for example, mass formatting apart from logic changes);
+   - if a task checks that a check fails (a negative test of CI, a linter, a hook), spell out a way that does not edit tracked files: a temporary file outside the index, or a separate branch that is not merged.
+3. Write each task to `.sdlc/<TICKET>/tasks/task<N>.md`, numbered from 1:
 
    ```markdown
    ---
    ticket: <TICKET>
    task: <N>
    status: todo
-   depends_on: [<номера задач>]
+   depends_on: [<task numbers>]
    ---
 
-   # Задача <N>: <название>
+   # Task <N>: <title>
 
-   ## Что сделать
-   Конкретно, со ссылками на файлы.
+   ## What to do
+   Specifically, with links to files.
 
-   ## Тесты (пишутся первыми)
-   - Тест, который должен упасть до изменения и пройти после.
+   ## Tests (written first)
+   - A test that must fail before the change and pass after it.
 
-   ## Готово, когда
-   - [ ] Проверяемые условия.
-   - [ ] Тесты проекта проходят.
+   ## Done when
+   - [ ] Verifiable conditions.
+   - [ ] The project's tests pass.
 
-   ## Связь с планом
-   Какие пункты «Изменений» и «Критериев приёмки» закрывает.
+   ## Link to the plan
+   Which items of "Changes" and "Acceptance criteria" it covers.
 
-   ## Результат
-   Заполняется при выполнении: что сделано, изменённые файлы, вывод тестов.
+   ## Result
+   Filled in during execution: what was done, changed files, test output.
 
-   ## Побочные находки
-   Заполняется при выполнении: что замечено вне рамок задачи, или «нет».
+   ## Side findings
+   Filled in during execution: what was noticed outside the scope of the task, or "none".
    ```
 
-4. Покажи разработчику список задач одной строкой на каждую.
+4. Show the developer the list of tasks, one line per task.

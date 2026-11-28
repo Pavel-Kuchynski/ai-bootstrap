@@ -1,20 +1,20 @@
 ---
 name: sdlc-preflight
-description: Этап 7 SDLC. Проверяет, что все подзадачи действительно выполнены и изменения есть в коде, и записывает результат в .sdlc/<TICKET>/verification/preflight.md. Используй, когда все задачи в статусе done.
+description: SDLC stage 7. Checks that all subtasks are really done and the changes are present in the code, and records the result in .sdlc/<TICKET>/verification/preflight.md. Use when all tasks have status done.
 ---
 
 # SDLC 7: preflight
 
-## Артефакты
+## Artifacts
 
-Артефакты тикета лежат в `.sdlc/<TICKET>/`. Структура папки и общие правила оформления — в [artifacts.md](../sdlc/artifacts.md).
+Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general formatting rules are in [artifacts.md](../sdlc/artifacts.md).
 
-- Читает: `.sdlc/<TICKET>/plan.md`, `.sdlc/<TICKET>/tasks/task<N>.md`.
-- Создаёт: `.sdlc/<TICKET>/verification/preflight.md` (через субагента `sdlc-verifier`).
-- Другие артефакты не меняй.
+- Reads: `.sdlc/<TICKET>/plan.md`, `.sdlc/<TICKET>/tasks/task<N>.md`.
+- Creates: `.sdlc/<TICKET>/verification/preflight.md` (through the `sdlc-verifier` subagent).
+- Do not change other artifacts.
 
-1. Убедись, что у всех `tasks/task<N>.md` стоит `status: done`. Если нет, вернись к `sdlc-implement`.
-2. Поручи проверку субагенту `sdlc-verifier`: передай путь `.sdlc/<TICKET>/`. Проверку делает тот, кто не писал код: так меньше шансов пропустить невыполненное. Это относится и к повторным проверкам после исправлений. Не правь `preflight.md` сам: если статус неверен, запусти субагента заново. Если субагенты недоступны, выполни инструкцию сам в отдельном заходе и скажи об этом разработчику.
-3. Прочитай `verification/preflight.md`.
-   - `status: passed` — переходи к `sdlc-review`. Раздел «После деплоя» на статус не влияет: он перейдёт на этап 10.
-   - `status: failed` — для каждой невыполненной позиции заведи задачу на исправление (см. `sdlc-implement`), выполни её и запусти preflight заново. Файл `preflight.md` при повторной проверке перезаписывается.
+1. Make sure every `tasks/task<N>.md` has `status: done`. If not, go back to `sdlc-implement`.
+2. Hand the check to the `sdlc-verifier` subagent: pass the path `.sdlc/<TICKET>/`. The check is done by someone who did not write the code, which lowers the chance of missing unfinished work. This also applies to repeat checks after fixes. Do not edit `preflight.md` yourself: if the status is wrong, launch the subagent again. If subagents are unavailable, follow the instructions yourself in a separate pass and tell the developer.
+3. Read `verification/preflight.md`.
+   - `status: passed`: move on to `sdlc-review`. The "Post-deploy" section does not affect the status: it moves on to stage 10.
+   - `status: failed`: for every unmet item, create a fix task (see `sdlc-implement`), complete it, and run preflight again. On a repeat check, `preflight.md` is overwritten.

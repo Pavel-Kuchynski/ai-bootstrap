@@ -1,20 +1,20 @@
 ---
 name: sdlc-plan
-description: Этап 3 SDLC. Составляет план изменений по issue и исследованию кода и сохраняет его в .sdlc/<TICKET>/plan.md. Используй после sdlc-discovery.
+description: SDLC stage 3. Drafts a change plan from the issue and the code discovery and saves it to .sdlc/<TICKET>/plan.md. Use after sdlc-discovery.
 ---
 
-# SDLC 3: план изменений
+# SDLC 3: change plan
 
-## Артефакты
+## Artifacts
 
-Артефакты тикета лежат в `.sdlc/<TICKET>/`. Структура папки и общие правила оформления — в [artifacts.md](../sdlc/artifacts.md).
+Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general formatting rules are in [artifacts.md](../sdlc/artifacts.md).
 
-- Читает: `.sdlc/<TICKET>/discovery/issue.md`, `.sdlc/<TICKET>/discovery/code.md`.
-- Создаёт: `.sdlc/<TICKET>/plan.md`.
-- Другие артефакты не меняй.
+- Reads: `.sdlc/<TICKET>/discovery/issue.md`, `.sdlc/<TICKET>/discovery/code.md`.
+- Creates: `.sdlc/<TICKET>/plan.md`.
+- Do not change other artifacts.
 
-1. Прочитай `discovery/issue.md` и `discovery/code.md`. Перепроверь в коде места, на которые опирается план.
-2. Запиши `.sdlc/<TICKET>/plan.md`:
+1. Read `discovery/issue.md` and `discovery/code.md`. Re-check in the code the places the plan relies on.
+2. Write `.sdlc/<TICKET>/plan.md`:
 
    ```markdown
    ---
@@ -22,41 +22,41 @@ description: Этап 3 SDLC. Составляет план изменений �
    status: draft
    ---
 
-   # План: <title>
+   # Plan: <title>
 
-   ## Цель
-   Что изменится для пользователя или системы, 1–3 предложения.
+   ## Goal
+   What changes for the user or the system, 1-3 sentences.
 
-   ## Вне рамок
-   Что сознательно не делаем в этом тикете.
+   ## Out of scope
+   What we deliberately do not do in this ticket.
 
-   ## Решение
-   Подход и почему выбран он. Отвергнутые варианты — одной строкой каждый.
+   ## Solution
+   The approach and why it was chosen. Rejected options, one line each.
 
-   ## Изменения
-   1. `path/file.ext` — что меняем.
+   ## Changes
+   1. `path/file.ext` - what we change.
    2. ...
 
-   ## Тесты
-   Какие тесты добавляем или меняем, что они проверяют.
+   ## Tests
+   Which tests we add or change and what they verify.
 
-   ## Критерии приёмки
-   - [ ] Проверяемые условия, по которым тикет считается выполненным.
-   - [ ] (после деплоя, проверяет разработчик) Условия, которые видны только в реальном окружении. Если таких нет, строку не добавляй.
+   ## Acceptance criteria
+   - [ ] Verifiable conditions by which the ticket counts as done.
+   - [ ] (post-deploy, checked by the developer) Conditions visible only in the real environment. If there are none, do not add this line.
 
-   ## Риски
-   - Что может пойти не так и как это заметим.
+   ## Risks
+   - What can go wrong and how we will notice.
 
-   ## Открытые вопросы
-   - Вопросы к разработчику (из «Неясностей» issue.md и исследования).
+   ## Open questions
+   - Questions for the developer (from the "Ambiguities" of issue.md and from the discovery).
 
-   ## Заметки по процессу
-   Расхождения с описанием этапов, записи с датой. Пока пусто.
+   ## Process notes
+   Deviations from the stage descriptions, dated entries. Empty for now.
    ```
 
-3. Каждое требование из `issue.md` должно попасть в «Критерии приёмки» или в «Вне рамок». Если требование никуда не попало, это пробел в плане.
-4. Критерии должны быть выполнимы из исходного состояния. Сверься с разделом «Исходное состояние» в `code.md`: не обещай «линтер зелёный», если он не работал до тикета. Такую настройку либо включи в план отдельной задачей, либо вынеси в «Вне рамок» с согласия разработчика.
-5. Если для закрытия тикета нужны действия вне кода (настройка облака, выкат, миграция, required check в ruleset), запиши их отдельным пунктом «Изменений» как ручные шаги разработчика и добавь критерий «после деплоя». Тогда тикет не будет считаться выполненным, пока они не сделаны. После утверждения оркестратор предложит завести на каждый такой шаг отдельный issue.
-6. **Проверяй допущения командой, а не рассуждением.** Каждое утверждение в «Решении» и «Рисках» о том, как поведёт себя окружение (эффект опции конфига, концы строк, версия Node, ruleset, сколько файлов затронет форматирование), подтверди одной командой до показа плана и запиши рядом команду и результат. Ожидаемые числа, которые попадут в задачи, бери из этого прогона. Если проверить нельзя, пометь утверждение «предположение».
-7. План попадёт в обсуждение и, возможно, в PR. Не пиши в основной текст идентификаторы инфраструктуры и готовые команды с ними: оставь ссылку на `discovery/code.md`.
-8. Не начинай реализацию. Следующий шаг — обсуждение плана (`sdlc-plan-review`).
+3. Every requirement from `issue.md` must end up in "Acceptance criteria" or in "Out of scope". A requirement that landed nowhere is a gap in the plan.
+4. The criteria must be achievable from the baseline state. Check the "Baseline state" section in `code.md`: do not promise "the linter is green" if it did not work before the ticket. Either include such a setup in the plan as a separate task, or move it to "Out of scope" with the developer's agreement.
+5. If closing the ticket requires actions outside the code (cloud setup, rollout, migration, a required check in a ruleset), record them as a separate item in "Changes" as manual developer steps and add a "post-deploy" criterion. Then the ticket will not count as done until they are done. After approval, the orchestrator will offer to open a separate issue for each such step.
+6. **Verify assumptions with a command, not by reasoning.** Every statement in "Solution" and "Risks" about how the environment will behave (the effect of a config option, line endings, the Node version, a ruleset, how many files formatting will touch) must be confirmed with a command before the plan is shown, and the command and its result recorded next to it. Take the expected numbers that go into the tasks from that run. If it cannot be verified, mark the statement "assumption".
+7. The plan goes into the discussion and possibly into the PR. Do not put infrastructure identifiers or ready-made commands with them in the main text: leave a link to `discovery/code.md`.
+8. Do not start the implementation. The next step is the plan discussion (`sdlc-plan-review`).

@@ -1,28 +1,28 @@
 ---
 name: sdlc-implement
-description: Этап 6 SDLC. Выполняет подзадачи из .sdlc/<TICKET>/tasks по очереди, по TDD, и останавливается, когда все задачи выполнены. Используй после sdlc-tasks или для исправлений после preflight и ревью.
+description: SDLC stage 6. Executes the subtasks from .sdlc/<TICKET>/tasks one by one, using TDD, and stops when all tasks are done. Use after sdlc-tasks or for fixes after preflight and review.
 ---
 
-# SDLC 6: разработка
+# SDLC 6: development
 
-## Артефакты
+## Artifacts
 
-Артефакты тикета лежат в `.sdlc/<TICKET>/`. Структура папки и общие правила оформления — в [artifacts.md](../sdlc/artifacts.md).
+Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general formatting rules are in [artifacts.md](../sdlc/artifacts.md).
 
-- Читает: `.sdlc/<TICKET>/plan.md`, `.sdlc/<TICKET>/discovery/code.md`, `.sdlc/<TICKET>/tasks/task<N>.md`; при исправлениях — отчёт, на который ссылается задача: `.sdlc/<TICKET>/verification/preflight.md` или `.sdlc/<TICKET>/verification/final-report-N.md`.
-- Создаёт: `.sdlc/<TICKET>/tasks/task<N>.md` — новые задачи на исправления.
-- Изменяет: `.sdlc/<TICKET>/tasks/task<N>.md` — `status`.
-- Другие артефакты не меняй.
+- Reads: `.sdlc/<TICKET>/plan.md`, `.sdlc/<TICKET>/discovery/code.md`, `.sdlc/<TICKET>/tasks/task<N>.md`; when fixing, the report the task refers to: `.sdlc/<TICKET>/verification/preflight.md` or `.sdlc/<TICKET>/verification/final-report-N.md`.
+- Creates: `.sdlc/<TICKET>/tasks/task<N>.md` for new fix tasks.
+- Modifies: `.sdlc/<TICKET>/tasks/task<N>.md`, only `status`.
+- Do not change other artifacts.
 
-Задачи выполняются строго по одной, в порядке номеров.
+Tasks are executed strictly one at a time, in numeric order.
 
-1. Возьми задачу с наименьшим номером, у которой `status: todo` или `in-progress`. Если все задачи `done`, разработка закончена: переходи к `sdlc-preflight`.
-2. Проверь `depends_on`: все зависимости должны быть `done`.
-3. Поставь задаче `status: in-progress`.
-4. Убедись, что рабочая копия стоит на ветке тикета. Поручи задачу субагенту `sdlc-implementer`: передай путь к файлу задачи и к `plan.md`. Если субагенты недоступны, выполни его инструкцию сам и запиши это в «Заметки по процессу» плана. Не бери на себя задачи, которые можно отдать субагенту: проверять работу должен тот, кто её не делал.
-5. Проверь результат по «Готово, когда»: сам запусти тесты и посмотри `git diff`. Если что-то не выполнено, верни задачу субагенту с конкретными замечаниями.
-6. Поставь `status: done` и переходи к следующей задаче.
+1. Take the task with the lowest number whose `status` is `todo` or `in-progress`. If all tasks are `done`, development is finished: move on to `sdlc-preflight`.
+2. Check `depends_on`: all dependencies must be `done`.
+3. Set the task's `status: in-progress`.
+4. Make sure the working copy is on the ticket branch. Hand the task to the `sdlc-implementer` subagent: pass the path to the task file and to `plan.md`. If subagents are unavailable, follow its instructions yourself and record that in the plan's "Process notes". Do not take on tasks that can be handed to a subagent: the work should be checked by someone who did not do it.
+5. Check the result against "Done when": run the tests yourself and look at `git diff`. If anything is not met, return the task to the subagent with specific remarks.
+6. Set `status: done` and move on to the next task.
 
-Если задача оказалась невыполнимой в рамках плана (план не учёл что-то важное), остановись и опиши проблему разработчику. Не меняй план молча.
+If a task turns out to be infeasible within the plan (the plan missed something important), stop and describe the problem to the developer. Do not change the plan silently.
 
-Исправления после preflight или ревью оформляются как новые задачи с номерами после последней (например, `task7.md`). В «Связи с планом» укажи отчёт, из которого взято замечание.
+Fixes after preflight or review are written up as new tasks numbered after the last one (for example, `task7.md`). In "Link to the plan", name the report the remark comes from.

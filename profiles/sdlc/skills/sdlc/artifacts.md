@@ -1,61 +1,61 @@
-# Артефакты SDLC
+# SDLC artifacts
 
-Все артефакты тикета лежат в `.sdlc/<TICKET>/`, где `<TICKET>` — номер issue в GitHub (например, `.sdlc/42/`).
+All artifacts of a ticket live in `.sdlc/<TICKET>/`, where `<TICKET>` is the GitHub issue number (for example, `.sdlc/42/`).
 
 ```
 .sdlc/<TICKET>/
-  discovery/issue.md               # этап 1: текст issue
-  discovery/code.md                # этап 2: исследование кода и исходное состояние
-  plan.md                          # этапы 3–4: план, status: draft | approved
-  tasks/task1.md, task2.md, ...    # этапы 5–6: подзадачи, status: todo | in-progress | done
-  verification/preflight.md        # этап 7: проверка выполнения задач
-  verification/final-report-N.md   # этап 8: отчёты ревью, N = 1, 2, ...
-  verification/post-deploy.md      # этап 10: проверка в реальном окружении после выката
+  discovery/issue.md               # stage 1: the issue text
+  discovery/code.md                # stage 2: code discovery and baseline state
+  plan.md                          # stages 3-4: the plan, status: draft | approved
+  tasks/task1.md, task2.md, ...    # stages 5-6: subtasks, status: todo | in-progress | done
+  verification/preflight.md        # stage 7: check that the tasks are done
+  verification/final-report-N.md   # stage 8: review reports, N = 1, 2, ...
+  verification/post-deploy.md      # stage 10: check in the real environment after rollout
 ```
 
-- У каждого файла есть frontmatter с полями `ticket` и `status`. По статусам оркестратор (скил `sdlc`) понимает, с какого этапа продолжать работу. Меняйте статус сразу, как только он изменился.
-- Пишите по-русски, коротко и по делу. Ссылки на код давайте в виде `path/to/file.ext:line`, а рядом называйте функцию или символ: номера строк устаревают, как только код меняется.
-- Не удаляйте и не переписывайте задним числом артефакты завершённых этапов. Если план меняется после утверждения, добавьте раздел «Изменения плана» с датой и причиной. Раздел «Изменения» в шаблоне плана — это список правок в коде, под этим названием записи задним числом не вносите.
-- Артефакты принадлежат тому, кто их создаёт (см. матрицу ниже). Оркестратор не правит чужие артефакты, особенно `preflight.md` и `final-report-N.md`: если результат неверен, он перезапускает субагента.
+- Every file has frontmatter with the `ticket` and `status` fields. The orchestrator (the `sdlc` skill) uses the statuses to decide which stage to continue from. Update the status as soon as it changes.
+- Write in English, briefly and to the point. Give code references as `path/to/file.ext:line` and name the function or symbol next to them: line numbers go stale as soon as the code changes.
+- Do not delete or retroactively rewrite the artifacts of completed stages. If the plan changes after approval, add a "Plan changes" section with the date and the reason. The "Changes" section in the plan template is the list of code edits; do not add retroactive entries under that name.
+- Artifacts belong to whoever creates them (see the matrix below). The orchestrator does not edit other people's artifacts, especially `preflight.md` and `final-report-N.md`: if a result is wrong, it relaunches the subagent.
 
-## Окружение
+## Environment
 
-- **`.sdlc/` не коммитится.** Папка должна быть в игноре. Проверка: `git check-ignore -q .sdlc`. Если папка не игнорируется, добавьте `.sdlc/` в `.gitignore` (если разработчик согласен) или в `.git/info/exclude` (локально, не попадёт в клон) и скажите об этом. При свежем клоне эту проверку нужно повторить.
-- **`gh`.** Скилы вызывают `gh` как есть. Если в текущей оболочке `gh` не найден, не сдавайтесь: попробуйте другую оболочку (PowerShell вместо Bash) и полный путь (на Windows обычно `C:\Program Files\GitHub CLI\gh.exe`). Если не получилось, попросите разработчика вставить нужные данные.
-- **Ветка.** Работа идёт на ветке тикета. Если ветка сменилась без вашего ведома, найдите причину, прежде чем продолжать: посмотрите `git reflog` и хуки в настройках ассистента (`.claude/settings*.json`). Не запускайте субагентов, пока причина не ясна.
-- **Концы строк (Windows).** При `core.autocrlf=true` рабочая копия хранит CRLF, а git и CI видят LF. Отсюда два эффекта: форматтеры и линтеры, проверяющие концы строк, локально красные на файлах, которые в CI зелёные; `git status` показывает файлы изменёнными, хотя `git diff` пуст. Как отличить:
-  - `git config core.autocrlf` и `.gitattributes` (`eol`, `text`) — запишите в `discovery/code.md`;
-  - `git diff --stat` пуст при непустом `git status` — это шум концов строк, а не правки;
-  - проверка на состоянии, как в CI: `git -c core.autocrlf=false worktree add <tmp> HEAD` (без `-c` `git archive` и `worktree` при `autocrlf=true` снова дадут CRLF), прогон в `<tmp>`, затем `git worktree remove <tmp>`.
-  Числа «сколько файлов красные» в плане и задачах берите из прогона на LF-копии. Если шум мешает, `.gitattributes` с `eol=lf` — отдельное решение разработчика, его не принимают молча.
-- **Пути во временных файлах.** На Windows `/tmp` в Bash и в Python или Node — разные папки. Для временных файлов берите путь внутри репозитория в игноре (например `.sdlc/<TICKET>/tmp/`) или абсолютный путь Windows.
+- **`.sdlc/` is not committed.** The folder must be ignored. Check with `git check-ignore -q .sdlc`. If the folder is not ignored, add `.sdlc/` to `.gitignore` (if the developer agrees) or to `.git/info/exclude` (local only, does not travel with the clone) and say so. Repeat this check on a fresh clone.
+- **`gh`.** Skills call `gh` as is. If `gh` is not found in the current shell, do not give up: try another shell (PowerShell instead of Bash) and the full path (on Windows usually `C:\Program Files\GitHub CLI\gh.exe`). If that fails, ask the developer to paste the data you need.
+- **Branch.** Work happens on the ticket branch. If the branch changed without your knowledge, find the cause before continuing: look at `git reflog` and at hooks in the assistant settings (`.claude/settings*.json`). Do not launch subagents until the cause is clear.
+- **Line endings (Windows).** With `core.autocrlf=true` the working copy stores CRLF, while git and CI see LF. This has two effects: formatters and linters that check line endings are red locally on files that are green in CI; and `git status` shows files as modified although `git diff` is empty. How to tell the difference:
+  - `git config core.autocrlf` and `.gitattributes` (`eol`, `text`): record them in `discovery/code.md`;
+  - an empty `git diff --stat` with a non-empty `git status` is line-ending noise, not real edits;
+  - check against the same state as CI: `git -c core.autocrlf=false worktree add <tmp> HEAD` (without `-c`, `git archive` and `worktree` produce CRLF again when `autocrlf=true`), run in `<tmp>`, then `git worktree remove <tmp>`.
+  Take the "how many files are red" numbers in the plan and tasks from a run on the LF copy. If the noise gets in the way, a `.gitattributes` with `eol=lf` is a separate decision for the developer; it is not made silently.
+- **Paths in temporary files.** On Windows, `/tmp` in Bash and in Python or Node are different folders. For temporary files use a path inside the repository that is ignored (for example `.sdlc/<TICKET>/tmp/`) or an absolute Windows path.
 
-## Побочные находки
+## Side findings
 
-Всё, что исполнитель заметил вне рамок своей задачи (уязвимости в зависимостях, устаревшие упоминания в документации и скилах, неиспользуемые зависимости, незакрытые пробелы проверок), записывается в раздел «Побочные находки» своего артефакта: `code.md` (раздел «Риски и вопросы»), «Результат» задачи, `preflight.md`, `final-report-N.md`. Оркестратор собирает их все в сводку перед этапом 9 и в итоговом сообщении. Находку, которая не попала в сводку, разработчик не увидит. По каждой находке разработчик решает: исправить в тикете, завести отдельный issue или отклонить.
+Anything the executor notices outside the scope of their task (vulnerabilities in dependencies, outdated mentions in docs and skills, unused dependencies, unclosed gaps in checks) is recorded in the "Side findings" section of their own artifact: `code.md` (section "Risks and questions"), the task's "Result", `preflight.md`, `final-report-N.md`. The orchestrator collects them all into a summary before stage 9 and in the final message. A finding that did not make it into the summary will not be seen by the developer. For each finding the developer decides: fix it in the ticket, open a separate issue, or reject it.
 
-## Публичный репозиторий
+## Public repository
 
-Репозиторий может быть публичным, а текст коммита и PR виден всем. В коммит, PR и комментарии в issue не попадают: идентификаторы инфраструктуры (ID ресурсов и аккаунтов облака, внутренние адреса), готовые команды с ними, секреты и токены. Всё это можно держать в `.sdlc/`. В PR пишите, что нужно сделать, без конкретных ID: «подключить authorizer к маршруту, команды — у разработчика».
+The repository may be public, and the commit and PR text is visible to everyone. Commits, PRs, and issue comments must not contain: infrastructure identifiers (IDs of cloud resources and accounts, internal addresses), ready-made commands that include them, secrets, and tokens. All of this can be kept in `.sdlc/`. In a PR, write what needs to be done without concrete IDs: "attach the authorizer to the route, the commands are with the developer".
 
-## Кто с какими артефактами работает
+## Who works with which artifacts
 
-Ч — читает, С — создаёт, И — изменяет. Пути относительно `.sdlc/<TICKET>/`. Каждый скил и субагент меняет только артефакты, отмеченные для него буквами С и И.
+R reads, C creates, M modifies. Paths are relative to `.sdlc/<TICKET>/`. Each skill and subagent modifies only the artifacts marked with C and M for it.
 
-| Скил / субагент | `discovery/issue.md` | `discovery/code.md` | `plan.md` | `tasks/task<N>.md` | `verification/preflight.md` | `verification/final-report-N.md` | `verification/post-deploy.md` |
+| Skill / subagent | `discovery/issue.md` | `discovery/code.md` | `plan.md` | `tasks/task<N>.md` | `verification/preflight.md` | `verification/final-report-N.md` | `verification/post-deploy.md` |
 |---|---|---|---|---|---|---|---|
-| `sdlc` (оркестратор) | Ч | Ч | Ч | Ч | Ч | Ч | Ч |
-| `sdlc-issue` | С | | | | | | |
-| `sdlc-discovery` | Ч, И (раздел «Неясности») | С через `sdlc-explorer` | | | | | |
-| `sdlc-explorer` | Ч | С | | | | | |
-| `sdlc-plan` | Ч | Ч | С | | | | |
-| `sdlc-plan-review` | Ч | Ч | Ч, И | | | | |
-| `sdlc-tasks` | | Ч | Ч | С | | | |
-| `sdlc-implement` | | Ч | Ч | Ч, С (исправления), И (`status`) | Ч (при исправлениях) | Ч (при исправлениях) | |
-| `sdlc-implementer` | | Ч | Ч | Ч, И (разделы «Результат», «Побочные находки») | Ч (при исправлениях) | Ч (при исправлениях) | |
-| `sdlc-preflight` | | | Ч | Ч | С через `sdlc-verifier` | | |
-| `sdlc-verifier` | | Ч | Ч | Ч | С | | |
-| `sdlc-review` | | | Ч | | Ч | С через `sdlc-reviewer`, И (отметки «отклонено») | |
-| `sdlc-reviewer` | Ч | | Ч | Ч | | Ч (прошлый), С | |
-| `sdlc-ship` | Ч | Ч | Ч | Ч | Ч | Ч (последний) | |
-| `sdlc-postdeploy` | | | Ч, И (раздел «Заметки по процессу») | | Ч | | С |
+| `sdlc` (orchestrator) | R | R | R | R | R | R | R |
+| `sdlc-issue` | C | | | | | | |
+| `sdlc-discovery` | R, M ("Ambiguities" section) | C via `sdlc-explorer` | | | | | |
+| `sdlc-explorer` | R | C | | | | | |
+| `sdlc-plan` | R | R | C | | | | |
+| `sdlc-plan-review` | R | R | R, M | | | | |
+| `sdlc-tasks` | | R | R | C | | | |
+| `sdlc-implement` | | R | R | R, C (fixes), M (`status`) | R (when fixing) | R (when fixing) | |
+| `sdlc-implementer` | | R | R | R, M ("Result" and "Side findings" sections) | R (when fixing) | R (when fixing) | |
+| `sdlc-preflight` | | | R | R | C via `sdlc-verifier` | | |
+| `sdlc-verifier` | | R | R | R | C | | |
+| `sdlc-review` | | | R | | R | C via `sdlc-reviewer`, M ("rejected" marks) | |
+| `sdlc-reviewer` | R | | R | R | | R (previous), C | |
+| `sdlc-ship` | R | R | R | R | R | R (latest) | |
+| `sdlc-postdeploy` | | | R, M ("Process notes" section) | | R | | C |

@@ -1,46 +1,46 @@
 ---
 name: sdlc
-description: Проводит GitHub issue через полный цикл разработки — от чтения тикета до pull request и проверки после выката. Используй, когда пользователь просит взять issue в работу, продолжить работу над тикетом или спрашивает, на каком этапе тикет.
+description: Takes a GitHub issue through the full development cycle, from reading the ticket to a pull request and post-deploy verification. Use when the user asks to pick up an issue, continue work on a ticket, or asks what stage a ticket is at.
 ---
 
-# SDLC: оркестратор
+# SDLC: orchestrator
 
-Ты ведёшь тикет по этапам. Каждый этап выполняется своим скилом и оставляет артефакт в `.sdlc/<TICKET>/` (структура папки и общие правила оформления — в [artifacts.md](artifacts.md) рядом с этим файлом; прочитай его перед началом работы). `<TICKET>` — номер issue.
+You lead a ticket through its stages. Each stage is run by its own skill and leaves an artifact in `.sdlc/<TICKET>/` (the folder structure and general formatting rules are in [artifacts.md](artifacts.md) next to this file; read it before you start). `<TICKET>` is the issue number.
 
-| # | Этап | Скил | Артефакт | Этап завершён, когда |
-|---|------|------|----------|----------------------|
-| 1 | Чтение issue | `sdlc-issue` | `discovery/issue.md` | файл есть, issue в статусе in-progress |
-| 2 | Исследование кода | `sdlc-discovery` | `discovery/code.md` | файл есть |
-| 3 | План | `sdlc-plan` | `plan.md` | файл есть |
-| 4 | Обсуждение плана | `sdlc-plan-review` | `plan.md` | `status: approved` |
-| 5 | Подзадачи | `sdlc-tasks` | `tasks/task<N>.md` | есть хотя бы одна задача |
-| 6 | Разработка (TDD) | `sdlc-implement` | код + `tasks/*` | у всех задач `status: done` |
+| # | Stage | Skill | Artifact | Stage is complete when |
+|---|-------|-------|----------|------------------------|
+| 1 | Read the issue | `sdlc-issue` | `discovery/issue.md` | the file exists and the issue is in-progress |
+| 2 | Code discovery | `sdlc-discovery` | `discovery/code.md` | the file exists |
+| 3 | Plan | `sdlc-plan` | `plan.md` | the file exists |
+| 4 | Plan discussion | `sdlc-plan-review` | `plan.md` | `status: approved` |
+| 5 | Subtasks | `sdlc-tasks` | `tasks/task<N>.md` | at least one task exists |
+| 6 | Development (TDD) | `sdlc-implement` | code + `tasks/*` | every task has `status: done` |
 | 7 | Preflight | `sdlc-preflight` | `verification/preflight.md` | `status: passed` |
-| 8 | Ревью | `sdlc-review` | `verification/final-report-N.md` | у последнего отчёта `status: passed` |
-| 9 | Коммит и PR | `sdlc-ship` | коммит, PR | PR создан |
-| 10 | После деплоя | `sdlc-postdeploy` | `verification/post-deploy.md` | `status: passed`, или в плане нет критериев «после деплоя» |
+| 8 | Review | `sdlc-review` | `verification/final-report-N.md` | the latest report has `status: passed` |
+| 9 | Commit and PR | `sdlc-ship` | commit, PR | the PR is created |
+| 10 | Post-deploy | `sdlc-postdeploy` | `verification/post-deploy.md` | `status: passed`, or the plan has no post-deploy criteria |
 
-## Порядок работы
+## Workflow
 
-1. Определи `<TICKET>`: из аргумента, ссылки на issue или имени ветки. Если номера нет, спроси.
-2. **Проверь окружение** (подробности в [artifacts.md](artifacts.md), раздел «Окружение»):
-   - `.sdlc/` игнорируется git (`git check-ignore -q .sdlc`);
-   - `gh` доступен (если в этой оболочке нет, попробуй другую и полный путь);
-   - текущая ветка — ветка тикета. Если ветка сменилась без твоего ведома, найди причину (`git reflog`, хуки в настройках ассистента) до запуска субагентов. Субагенты с неверной веткой работают впустую.
-3. Найди текущий этап: пройди по таблице сверху вниз и остановись на первом этапе, условие завершения которого не выполнено. Сообщи пользователю, где тикет сейчас.
-4. Выполни этап по его скилу, затем переходи к следующему.
-5. **Остановки.** Без явного ответа разработчика не переходи:
-   - с этапа 4 дальше: план должен утвердить разработчик. Утверждение — прямой ответ «да» на вопрос «Утверждаете план?» после показа итогового плана. Реплики вроде «начинай» или «давай» на другой вопрос утверждением не считаются;
-   - к этапу 9: перед коммитом и push покажи итог и получи подтверждение.
-6. **Проверяет не тот, кто делал.** Preflight и ревью всегда выполняются субагентами `sdlc-verifier` и `sdlc-reviewer`, в том числе повторные. Не выполняй их сам и не правь их артефакты (`preflight.md`, `final-report-N.md`): если результат неверен, запусти субагента заново. Задачи выполняет `sdlc-implementer`; сам правь код только если субагенты недоступны, и запиши это в «Заметки по процессу». Если субагенты недоступны вовсе, проверку нужно выполнить в отдельном заходе, не смешивая с разработкой, и сказать об этом разработчику.
-7. Если этап 7 или 8 нашёл проблемы, вернись к этапу 6: заведи задачи на исправления и снова пройди 7 и 8.
-8. Если на любом этапе не хватает информации (непонятно требование, нет доступа к GitHub, падает окружение), остановись и спроси. Не додумывай требования.
-9. **Не закрывай тикет раньше времени.** Если в плане есть критерии, которые проверяются только в реальном окружении (выкат, настройка в облаке, ручное действие разработчика), в коммите пиши `Refs #<TICKET>`, а не `Closes #<TICKET>`. `Closes` ставится после этапа 10, когда проверка пройдена.
-10. **Ручные шаги — в отдельный issue сразу.** Как только утверждённый план содержит ручной шаг разработчика (настройка ruleset, облака, секретов), предложи завести на него отдельный issue со ссылкой на тикет и заведи после согласия. Иначе шаг повиснет, когда тикет закроют.
-11. **Побочные находки не теряются.** Перед этапом 9 и в итоговом сообщении покажи сводку побочных находок из всех артефактов (см. [artifacts.md](artifacts.md), раздел «Побочные находки») и спроси, что с каждой делать.
-12. **Масштаб по тикету.** Не дроби небольшой тикет: для конфигурационных правок и изменений в несколько файлов без новой логики хватает одной-двух задач и одного запуска `sdlc-implementer`. Каждый лишний субагент — это передача контекста и ещё одна проверка с твоей стороны.
-13. Отчитывайся разработчику на границах этапов: что сделано, что дальше. Долгая тишина хуже короткого сообщения. Сообщения держи короткими: итог, решения, которые нужны от разработчика, ссылки на артефакты. Подробности остаются в артефактах.
+1. Determine `<TICKET>` from an argument, an issue link, or the branch name. If there is no number, ask.
+2. **Check the environment** (details in [artifacts.md](artifacts.md), section "Environment"):
+   - `.sdlc/` is ignored by git (`git check-ignore -q .sdlc`);
+   - `gh` is available (if it is missing in this shell, try another shell and the full path);
+   - the current branch is the ticket branch. If the branch changed without your knowledge, find the cause (`git reflog`, hooks in the assistant settings) before launching subagents. Subagents on the wrong branch work for nothing.
+3. Find the current stage: go through the table from top to bottom and stop at the first stage whose completion condition is not met. Tell the user where the ticket stands.
+4. Run that stage through its skill, then move on to the next one.
+5. **Stops.** Do not proceed without an explicit answer from the developer:
+   - past stage 4: the developer must approve the plan. Approval is a direct "yes" to the question "Do you approve the plan?" asked after showing the final plan. Replies such as "start" or "go ahead" to a different question do not count as approval;
+   - to stage 9: before the commit and push, show the summary and get confirmation.
+6. **The checker is not the one who did the work.** Preflight and review are always run by the `sdlc-verifier` and `sdlc-reviewer` subagents, including repeat runs. Do not run them yourself and do not edit their artifacts (`preflight.md`, `final-report-N.md`): if a result is wrong, launch the subagent again. Tasks are run by `sdlc-implementer`; edit code yourself only if subagents are unavailable, and record that in "Process notes". If subagents are unavailable altogether, run the verification as a separate pass, not mixed with development, and tell the developer.
+7. If stage 7 or 8 finds problems, go back to stage 6: create fix tasks and go through 7 and 8 again.
+8. If at any stage information is missing (a requirement is unclear, there is no GitHub access, the environment fails), stop and ask. Do not invent requirements.
+9. **Do not close the ticket early.** If the plan has criteria that can only be checked in a real environment (a rollout, a cloud setup, a manual action by the developer), write `Refs #<TICKET>` in the commit, not `Closes #<TICKET>`. `Closes` is set after stage 10, once the check has passed.
+10. **Manual steps go into a separate issue right away.** As soon as the approved plan contains a manual developer step (configuring a ruleset, the cloud, secrets), offer to open a separate issue for it that links to the ticket, and open it once the developer agrees. Otherwise the step is left hanging when the ticket is closed.
+11. **Side findings must not get lost.** Before stage 9 and in the final message, show a summary of the side findings from all artifacts (see [artifacts.md](artifacts.md), section "Side findings") and ask what to do with each one.
+12. **Scale to the ticket.** Do not split a small ticket: for configuration changes and edits to a few files without new logic, one or two tasks and a single `sdlc-implementer` run are enough. Every extra subagent means a context handoff and one more check on your side.
+13. Report to the developer at stage boundaries: what is done and what comes next. Long silence is worse than a short message. Keep messages short: the outcome, the decisions needed from the developer, and links to artifacts. The details stay in the artifacts.
 
-## Черновик
+## Draft
 
-Это ранняя версия фреймворка. Если этап по факту не укладывается в описание скила, сделай разумно и запиши расхождение в раздел «Заметки по процессу» в `.sdlc/<TICKET>/plan.md` (раздел есть в шаблоне плана; не дописывай заметки в конец файла под «Утверждение»). Записывай только то, что было на самом деле: если что-то записано неверно, поправь запись отдельной пометкой с датой, не переписывая молча. Так соберём материал для следующей версии.
+This is an early version of the framework. If a stage does not fit the skill's description in practice, do something reasonable and record the discrepancy in the "Process notes" section of `.sdlc/<TICKET>/plan.md` (the section is in the plan template; do not append notes to the end of the file under "Approval"). Record only what actually happened: if something was recorded incorrectly, correct it with a separate dated note instead of silently rewriting it. This gives us material for the next version.

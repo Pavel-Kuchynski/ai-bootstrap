@@ -1,20 +1,20 @@
 ---
 name: sdlc-discovery
-description: Этап 2 SDLC. Исследует код репозитория, находит места, которые затронет тикет, и сохраняет результат в .sdlc/<TICKET>/discovery/code.md. Используй после sdlc-issue.
+description: SDLC stage 2. Explores the repository code, finds the places the ticket will affect, and saves the result to .sdlc/<TICKET>/discovery/code.md. Use after sdlc-issue.
 ---
 
-# SDLC 2: исследование кода
+# SDLC 2: code discovery
 
-## Артефакты
+## Artifacts
 
-Артефакты тикета лежат в `.sdlc/<TICKET>/`. Структура папки и общие правила оформления — в [artifacts.md](../sdlc/artifacts.md).
+Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general formatting rules are in [artifacts.md](../sdlc/artifacts.md).
 
-- Читает: `.sdlc/<TICKET>/discovery/issue.md`.
-- Создаёт: `.sdlc/<TICKET>/discovery/code.md` (через субагента `sdlc-explorer`).
-- Изменяет: `.sdlc/<TICKET>/discovery/issue.md` — раздел «Неясности».
-- Другие артефакты не меняй.
+- Reads: `.sdlc/<TICKET>/discovery/issue.md`.
+- Creates: `.sdlc/<TICKET>/discovery/code.md` (via the `sdlc-explorer` subagent).
+- Modifies: `.sdlc/<TICKET>/discovery/issue.md`, the "Ambiguities" section.
+- Do not change other artifacts.
 
-1. Прочитай `.sdlc/<TICKET>/discovery/issue.md`.
-2. Убедись, что рабочая копия стоит на ветке тикета, иначе субагент исследует не тот код. Поручи исследование субагенту `sdlc-explorer`: передай ему путь к `issue.md` и путь, куда записать результат. Если субагенты недоступны, выполни его инструкцию сам.
-3. Проверь результат: у каждого места для изменения должна быть ссылка `file:line` и причина. Открой 2–3 самых важных места и убедись, что ссылки верные. В `code.md` должны быть разделы «Исходное состояние» (результат прогона тестов и линтера до изменений) и «Внешняя конфигурация». Если причина проблемы может лежать вне кода (настройки облака, API Gateway, права, CI), а проверка была только по коду, вернись к субагенту: пусть сделает безопасные read-only проверки или запишет, что должен проверить разработчик.
-4. Если исследование выявило новые неясности, добавь их в раздел «Неясности» в `issue.md`. Дефекты исходного состояния (красные тесты, сломанный или ненастроенный линтер) тоже внеси туда: их надо решить с разработчиком до плана, а не обнаружить на preflight.
+1. Read `.sdlc/<TICKET>/discovery/issue.md`.
+2. Make sure the working copy is on the ticket branch, otherwise the subagent will explore the wrong code. Delegate the exploration to the `sdlc-explorer` subagent: give it the path to `issue.md` and the path where to write the result. If subagents are unavailable, follow its instructions yourself.
+3. Check the result: every place to change must have a `file:line` reference and a reason. Open the 2-3 most important places and make sure the references are correct. `code.md` must contain the sections "Baseline state" (the result of running tests and the linter before any changes) and "External configuration". If the cause of the problem may lie outside the code (cloud settings, API Gateway, permissions, CI) and the check was code-only, go back to the subagent: have it run safe read-only checks or record what the developer must check.
+4. If the exploration surfaced new ambiguities, add them to the "Ambiguities" section in `issue.md`. Also put baseline defects there (red tests, a broken or unconfigured linter): they must be settled with the developer before the plan, not discovered at preflight.

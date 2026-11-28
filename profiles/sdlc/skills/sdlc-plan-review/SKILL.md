@@ -1,36 +1,36 @@
 ---
 name: sdlc-plan-review
-description: Этап 4 SDLC. Обсуждает план с разработчиком, ищет пробелы, задаёт вопросы, правит план и получает его утверждение (status approved). Используй после sdlc-plan.
+description: SDLC stage 4. Discusses the plan with the developer, looks for gaps, asks questions, edits the plan and gets it approved (status approved). Use after sdlc-plan.
 ---
 
-# SDLC 4: обсуждение и утверждение плана
+# SDLC 4: plan discussion and approval
 
-## Артефакты
+## Artifacts
 
-Артефакты тикета лежат в `.sdlc/<TICKET>/`. Структура папки и общие правила оформления — в [artifacts.md](../sdlc/artifacts.md).
+Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general formatting rules are in [artifacts.md](../sdlc/artifacts.md).
 
-- Читает: `.sdlc/<TICKET>/discovery/issue.md`, `.sdlc/<TICKET>/discovery/code.md`.
-- Изменяет: `.sdlc/<TICKET>/plan.md` — содержимое и `status`.
-- Другие артефакты не меняй.
+- Reads: `.sdlc/<TICKET>/discovery/issue.md`, `.sdlc/<TICKET>/discovery/code.md`.
+- Modifies: `.sdlc/<TICKET>/plan.md`, both its content and `status`.
+- Do not change other artifacts.
 
-1. Прочитай `plan.md`, `discovery/issue.md` и `discovery/code.md`. Найди пробелы:
-   - требование из issue без критерия приёмки;
-   - изменение без теста;
-   - граничные случаи: пустой ввод, ошибки, права доступа, обратная совместимость, миграции данных;
-   - решения, которые план принимает молча, хотя есть разумные альтернативы;
-   - всё из раздела «Открытые вопросы».
-2. Опроси разработчика. Задавай вопросы порциями по 3–4, самые важные первыми. Если инструмент умеет задавать вопросы с вариантами ответа, используй его и предлагай варианты с твоей рекомендацией. Не спрашивай то, что можно узнать из кода.
-3. После каждой порции ответов исправь `plan.md`: внеси решения в нужные разделы, убери закрытые вопросы из «Открытых вопросов».
-4. Когда вопросов не осталось, покажи итоговый план кратко (цель, изменения, критерии приёмки) и спроси прямо: «Утверждаете план?» Этот вопрос задавай отдельным сообщением, после последних правок плана: разработчик должен утвердить ту версию, которую видел.
-5. Только после явного «да» именно на этот вопрос поставь `status: approved` и добавь в конец плана:
+1. Read `plan.md`, `discovery/issue.md` and `discovery/code.md`. Look for gaps:
+   - a requirement from the issue without an acceptance criterion;
+   - a change without a test;
+   - edge cases: empty input, errors, access rights, backward compatibility, data migrations;
+   - decisions the plan makes silently although there are reasonable alternatives;
+   - everything in the "Open questions" section.
+2. Interview the developer. Ask questions in batches of 3-4, the most important first. If the tool can ask multiple-choice questions, use it and offer options with your recommendation. Do not ask what can be found out from the code.
+3. After each batch of answers, fix `plan.md`: put the decisions into the right sections and remove closed questions from "Open questions".
+4. When no questions are left, show the final plan briefly (goal, changes, acceptance criteria) and ask directly: "Do you approve the plan?" Ask this question in a separate message, after the last edits to the plan: the developer must approve the version they saw.
+5. Only after an explicit "yes" to exactly this question, set `status: approved` and add to the end of the plan:
 
    ```markdown
-   ## Утверждение
-   Утверждено разработчиком <дата>.
+   ## Approval
+   Approved by the developer on <date>.
    ```
 
-   Ответы вроде «начинай», «делай» или «ок» на другой вопрос не заменяют утверждения. Если сомневаешься, спроси ещё раз.
+   Replies such as "start", "go ahead" or "ok" to a different question do not replace approval. If in doubt, ask again.
 
-Без явного подтверждения статус не меняй и к следующему этапу не переходи.
+Without explicit confirmation, do not change the status and do not move on to the next stage.
 
-Если план меняется после утверждения (например, критерий оказался невыполнимым), не переписывай утверждённый текст молча. Добавь раздел «Изменения плана» с датой, причиной и решением разработчика, затем снова получи утверждение.
+If the plan changes after approval (for example, a criterion turned out to be unachievable), do not silently rewrite the approved text. Add a "Plan changes" section with the date, the reason and the developer's decision, then get approval again.
