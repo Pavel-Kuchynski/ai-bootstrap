@@ -11,7 +11,7 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
 
 - Reads: `.sdlc/<TICKET>/plan.md`, `.sdlc/<TICKET>/verification/preflight.md` ("Post-deploy" section).
 - Creates: `.sdlc/<TICKET>/verification/post-deploy.md`.
-- Modifies: `.sdlc/<TICKET>/plan.md`, only the "Process notes" section.
+- Modifies: `.sdlc/<TICKET>/plan.md`, only the "Process notes" section and the checkboxes of the post-deploy criteria.
 - Do not modify other artifacts.
 
 This stage is needed when a ticket counts as done only after rollout: a cloud setup, a migration, a service deployment. If the plan has no such criteria at all, write `post-deploy.md` with `status: passed` and the line "no post-deploy criteria", and finish.
@@ -40,6 +40,6 @@ This stage is needed when a ticket counts as done only after rollout: a cloud se
    One or two lines.
    ```
 
-5. `status: passed` means all criteria are checked off. Then tell the developer the issue can be closed: if the PR used `Refs #<TICKET>`, the developer closes the issue (or you do, at their request: `gh issue close <TICKET>`).
+5. Tick the post-deploy criteria in the plan's "Acceptance criteria" that you confirmed (`[ ]` to `[x]`, no other change). `status: passed` means all criteria are checked off. Then tell the developer the issue can be closed: if the PR used `Refs #<TICKET>`, the developer closes the issue (or you do, at their request: `gh issue close <TICKET>`).
    If the developer decides to close the ticket without some criterion or manual step, do not mark that item as done in the report. Record the decision in "Summary" and make sure the item has a separate issue (open one if it does not). A closed ticket with an unfinished item and no issue is a lost loose end.
 6. `status: failed`: open fix tasks (`sdlc-implement`) and go through stages 7-9 again. The new commit and PR also use `Refs`.
