@@ -357,6 +357,47 @@ describe('bundled language rules', () => {
   });
 });
 
+describe('bundled frontend rules', () => {
+  let rules;
+
+  beforeEach(() => {
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-bootstrap-frontend-'));
+    try {
+      install({ cwd, profiles: ['sdlc'], targets: ['agents-md'] });
+      rules = JSON.parse(fs.readFileSync(path.join(cwd, '.ai-bootstrap', 'rules.json'), 'utf8'));
+    } finally {
+      fs.rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  const matched = (file) => names(matchRules([file], rules, SCRIPT_ROOT));
+
+  it('a frontend script gets the JavaScript, async UI and DOM rules', () => {
+    assert.deepEqual(matched('frontend/src/uploadView.js').sort(), ['frontend-dom', 'javascript', 'javascript-async-ui']);
+  });
+
+  it('a frontend stylesheet gets the DOM and CSS rules', () => {
+    assert.deepEqual(matched('frontend/src/styles.css').sort(), ['css', 'frontend-dom']);
+  });
+
+  it('a frontend page gets only the DOM rule', () => {
+    assert.deepEqual(matched('frontend/index.html'), ['frontend-dom']);
+  });
+
+  it('a stylesheet outside frontend gets only the CSS rule', () => {
+    assert.deepEqual(matched('docs/site.css'), ['css']);
+  });
+
+  it('a Python backend file gets none of the frontend rules', () => {
+    const got = matched('backend/paint/handler.py');
+    for (const name of ['css', 'frontend-dom', 'javascript', 'javascript-async-ui']) assert.ok(!got.includes(name), name);
+  });
+
+  it('a backend script outside frontend gets no DOM rule', () => {
+    assert.ok(!matched('backend/tools/build.js').includes('frontend-dom'));
+  });
+});
+
 describe('bundled miniature_guide rules', () => {
   const PROJECT_RULES = ['aws', 'code-review', 'error-handling', 'logging', 'naming', 'repository-conventions', 'sqs-lambda'];
   let rules;
