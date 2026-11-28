@@ -10,6 +10,7 @@ description: SDLC stage 7. Checks that all subtasks are really done and the chan
 Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general formatting rules are in [artifacts.md](../sdlc/artifacts.md).
 
 - Reads: `.sdlc/<TICKET>/plan.md`, `.sdlc/<TICKET>/tasks/task<N>.md`.
+- Modifies: `.sdlc/<TICKET>/plan.md`, only the acceptance-criteria checkboxes (through the `sdlc-verifier` subagent).
 - Creates: `.sdlc/<TICKET>/verification/preflight.md` (through the `sdlc-verifier` subagent).
 - Do not change other artifacts.
 
