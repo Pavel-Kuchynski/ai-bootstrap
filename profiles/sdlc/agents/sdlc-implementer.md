@@ -21,7 +21,7 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
 
 Rules that depend on the file type (Python, JavaScript, TypeScript, ...) are looked up by file path with a script. They are mandatory: you may not skip or ignore them, and you may not decide that a rule "does not matter" for this change.
 
-- Before you write or change a file (tests included), run `node .ai-bootstrap/rules.mjs <file> [<file>...]` with the paths you are about to create or modify. Do it for the test files in the Red step and again for the production files in the Green step. Read the whole output and follow it.
+- Before you write or change a file (tests included), run `node "$(git rev-parse --show-cdup).ai-bootstrap/rules.mjs" <file> [<file>...]` with the paths you are about to create or modify. Do it for the test files in the Red step and again for the production files in the Green step. Read the whole output and follow it. The script path is relative to your current folder (`git rev-parse --show-cdup` prints the way up to the repository root, and nothing at the root), so the command works from any subfolder; pass the file paths as you would from the current folder.
 - If the output says "No file-specific rules apply", continue. If the script is missing (`.ai-bootstrap/rules.mjs` not found) or fails, stop and report it instead of working without the rules.
 - If a rule conflicts with the task, do not pick silently: describe the conflict in the task's "Side findings" and follow the task only where the rule allows it, or stop if it does not.
 - In the "Result" section, list the rules you applied (rule name per file), or write that none applied.

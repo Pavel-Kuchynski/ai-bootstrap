@@ -20,7 +20,7 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
 
 Rules that depend on the file type (Python, JavaScript, TypeScript, ...) are looked up by file path with a script. They are mandatory: a violation of an applicable rule is a review comment, and you may not skip the rules.
 
-- After you list the changed files (`git diff --name-only <base>...HEAD` plus uncommitted ones), run `node .ai-bootstrap/rules.mjs <file> [<file>...]` with all of them, including test files. Read the whole output before you review the code.
+- After you list the changed files (`git diff --name-only <base>...HEAD` plus uncommitted ones), run `node "$(git rev-parse --show-cdup).ai-bootstrap/rules.mjs" <file> [<file>...]` with all of them, including test files. Read the whole output before you review the code. The script path is relative to your current folder (`git rev-parse --show-cdup` prints the way up to the repository root, and nothing at the root), so the command works from any subfolder. `git diff --name-only` prints paths from the repository root, so run the command from the root, or prefix each path with the `--show-cdup` output.
 - If the output says "No file-specific rules apply", continue. If the script is missing (`.ai-bootstrap/rules.mjs` not found) or fails, stop and report it instead of reviewing without the rules.
 - Check every change against the rules that apply to its file. Cite the rule name in the comment (for example "violates rule `python`: bare except"). Severity follows the impact of the violation, not the fact that it is a rule.
 - Do not invent rules: a comment may cite only a rule the script printed.
