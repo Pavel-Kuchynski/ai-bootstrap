@@ -121,6 +121,8 @@ node .ai-bootstrap/rules.mjs src/server.ts docs/api.md   # rules for these files
 node .ai-bootstrap/rules.mjs --list                      # all rules with their files and globs
 ```
 
+The examples assume the repository root as the current folder. The instructions that ai-bootstrap writes for agents (`AGENTS.md`, `sdlc-implementer`, `sdlc-reviewer`) use a path relative to the current folder, `node "$(git rev-parse --show-cdup).ai-bootstrap/rules.mjs" <file>`, so they work from any subfolder.
+
 - **Claude Code.** A `PreToolUse` hook on `Edit|Write|MultiEdit|NotebookEdit` is added to `.claude/settings.json`. Before an edit, the hook takes the path from `tool_input.file_path` and passes the matching rules to the agent via `additionalContext`. Each rule is passed once per session. An error in the hook does not block the edit. The rest of `settings.json` is not changed: ai-bootstrap's own hook is found by the `.ai-bootstrap/` path in its command.
 - **CodeMie, Codex, etc. (AGENTS.md).** Per-file rules are not inserted into `AGENTS.md`. Instead, it contains an instruction to call the script before editing, plus a list of rules with their globs.
 - **Copilot** applies `applyTo` itself. The script is installed too, so agents that look rules up by file path can call it.

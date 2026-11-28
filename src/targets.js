@@ -3,7 +3,7 @@ import path from 'node:path';
 import { renderFrontmatter } from './frontmatter.js';
 
 const RULES_SCRIPT = new URL('../profiles/sdlc/agents/scripts/rules.mjs', import.meta.url);
-const RULES_COMMAND = 'node .ai-bootstrap/rules.mjs';
+const RULES_COMMAND = 'node "$(git rev-parse --show-cdup).ai-bootstrap/rules.mjs"';
 
 // Each target turns the resolved items into outputs: whole files owned by ai-bootstrap,
 // managed blocks inside files the user may also edit (AGENTS.md, copilot-instructions.md),
@@ -75,7 +75,7 @@ function scopedRulesInstruction(rules) {
     '## File-specific rules',
     'Some rules apply only to certain files. Before creating or editing files, run',
     `\`\`\`\n${RULES_COMMAND} <file> [<file>...]\n\`\`\``,
-    'and follow the rules it prints. Rules by file pattern:',
+    'and follow the rules it prints. The script path is relative to your current folder (`git rev-parse --show-cdup` prints the way up to the repository root), so the command works from any subfolder. Rules by file pattern:',
     list.join('\n'),
   ].join('\n\n');
 }

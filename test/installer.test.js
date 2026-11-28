@@ -36,7 +36,7 @@ describe('install', () => {
     assert.ok(exists('.github/skills/commit-message/SKILL.md'));
 
     const agentsMd = read('AGENTS.md');
-    assert.match(agentsMd, /## Engineering rules[\s\S]*## File-specific rules[\s\S]*node \.ai-bootstrap\/rules\.mjs/);
+    assert.match(agentsMd, /## Engineering rules[\s\S]*## File-specific rules[\s\S]*node "\$\(git rev-parse --show-cdup\)\.ai-bootstrap\/rules\.mjs"/);
     assert.doesNotMatch(agentsMd, /## TypeScript/, 'scoped rules are fetched by the script, not inlined');
     assert.ok(exists('.ai-bootstrap/rules.mjs'));
     assert.deepEqual(JSON.parse(read('.ai-bootstrap/rules.json')).map((r) => r.name).sort(), ['javascript', 'python', 'python-aws', 'python-code-review', 'python-lambda-errors', 'python-lambda-sqs', 'python-lambda-testing', 'python-logging', 'python-naming', 'python-testing', 'typescript']);
@@ -236,7 +236,7 @@ describe('sdlc agents and rules', () => {
   it('implementer and reviewer must look rules up with the script', () => {
     for (const agent of ['sdlc-implementer', 'sdlc-reviewer']) {
       const text = fs.readFileSync(path.join(profiles, 'sdlc', 'agents', `${agent}.md`), 'utf8');
-      assert.match(text, /node \.ai-bootstrap\/rules\.mjs <file>/, agent);
+      assert.match(text, /node "\$\(git rev-parse --show-cdup\)\.ai-bootstrap\/rules\.mjs" <file>/, agent);
       assert.match(text, /mandatory/, agent);
     }
   });
