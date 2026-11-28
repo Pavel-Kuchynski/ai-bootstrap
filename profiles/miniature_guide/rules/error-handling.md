@@ -1,7 +1,7 @@
 ---
 description: Project-specific error handling for API Gateway Lambdas in the miniature-ai-guide backend (general rules live in the sdlc profile, rules/python-lambda-errors.md).
 paths:
-  - "miniature-ai-guide/backend/**"
+  - "**/backend/**"
 ---
 
 # Error handling: miniature-ai-guide

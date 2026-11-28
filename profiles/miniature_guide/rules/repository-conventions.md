@@ -1,7 +1,7 @@
 ---
 description: Project-specific test layout and tooling for the miniature-ai-guide backend modules (general test rules live in the sdlc profile: python-testing, python-lambda-testing).
 paths:
-  - "miniature-ai-guide/backend/**"
+  - "**/backend/**"
 ---
 
 # Repository testing conventions: miniature-ai-guide

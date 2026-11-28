@@ -1,7 +1,7 @@
 ---
 description: Project-specific AWS conventions for the miniature-ai-guide backend modules (general AWS rules live in the sdlc profile, rules/python-aws.md).
 paths:
-  - "miniature-ai-guide/backend/**"
+  - "**/backend/**"
 ---
 
 # AWS conventions: miniature-ai-guide

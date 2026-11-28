@@ -1,7 +1,7 @@
 ---
 description: Project-specific logging infrastructure and field names for the miniature-ai-guide backend (general rules live in the sdlc profile, rules/python-logging.md).
 paths:
-  - "miniature-ai-guide/backend/**"
+  - "**/backend/**"
 ---
 
 # Logging: miniature-ai-guide
