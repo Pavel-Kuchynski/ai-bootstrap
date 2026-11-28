@@ -25,4 +25,4 @@ Tasks are executed strictly one at a time, in numeric order.
 
 If a task turns out to be infeasible within the plan (the plan missed something important), stop and describe the problem to the developer. Do not change the plan silently.
 
-Fixes after preflight or review are written up as new tasks numbered after the last one (for example, `task7.md`). In "Link to the plan", name the report the remark comes from.
+Fixes after preflight or review are written up as new tasks numbered after the last one (for example, `task7.md`). In "Link to the plan", name the report the remark comes from. If the fix touches an async flow, check every exit path that holds a resource (including a new early return) before marking the task done: a guard must not skip the cleanup.

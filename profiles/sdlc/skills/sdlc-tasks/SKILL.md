@@ -20,6 +20,7 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
    - the order of tasks is the order of execution: first whatever the others depend on;
    - every change and every acceptance criterion from the plan lands in at least one task;
    - do not split small sequential changes: each task means a separate subagent run and a separate check. For a configuration ticket or an edit to a few files without new logic, 1-2 tasks are usually enough. Make something a separate task when it should go into a separate commit or is verified separately (for example, mass formatting apart from logic changes);
+   - a fix task for an async or lifecycle problem lists the resources the flow opens (sockets, timers, subscriptions, listeners) in "Done when" and requires each exit path, including early returns, to release them, with a test per path (normal, failed, stale);
    - if a task checks that a check fails (a negative test of CI, a linter, a hook), spell out a way that does not edit tracked files: a temporary file outside the index, or a separate branch that is not merged.
 3. Write each task to `.sdlc/<TICKET>/tasks/task<N>.md`, numbered from 1:
 
