@@ -14,7 +14,7 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
 - Do not change other artifacts.
 
 1. Make sure every `tasks/task<N>.md` has `status: done`. If not, go back to `sdlc-implement`.
-2. Hand the check to the `sdlc-verifier` subagent: pass the path `.sdlc/<TICKET>/`. The check is done by someone who did not write the code, which lowers the chance of missing unfinished work. This also applies to repeat checks after fixes. Do not edit `preflight.md` yourself: if the status is wrong, launch the subagent again. If subagents are unavailable, follow the instructions yourself in a separate pass and tell the developer.
+2. Hand the check to the `sdlc-verifier` subagent: pass the path `.sdlc/<TICKET>/` (briefing rules: point 7 of the `sdlc` skill). The check is done by someone who did not write the code, which lowers the chance of missing unfinished work. This also applies to repeat checks after fixes. Do not edit `preflight.md` yourself: if the status is wrong, launch the subagent again. If subagents are unavailable, follow the instructions yourself in a separate pass and tell the developer.
 3. Read `verification/preflight.md`.
    - `status: passed`: move on to `sdlc-review`. The "Post-deploy" section does not affect the status: it moves on to stage 10.
    - `status: failed`: for every unmet item, create a fix task (see `sdlc-implement`), complete it, and run preflight again. On a repeat check, `preflight.md` is overwritten.
