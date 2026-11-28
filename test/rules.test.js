@@ -130,7 +130,7 @@ describe('rules.mjs process', () => {
     it('prints the usage and fails without arguments', () => {
       const result = run([]);
       assert.equal(result.status, 1);
-      assert.match(result.stderr, /usage: node \.ai-bootstrap\/rules\.mjs <file\.\.\.> \| --list \| --hook/);
+      assert.match(result.stderr, /usage: node \.ai-bootstrap\/rules\.mjs <file\.\.\.> \| --list \| --check \| --hook/);
       assert.equal(result.stdout, '');
     });
 
@@ -145,6 +145,42 @@ describe('rules.mjs process', () => {
       assert.equal(lines.length, FAKE_RULES.length);
       assert.equal(lines[0], 'fake-python: **/*.py, **/*.pyi — Fake Python rule');
       assert.equal(lines[4], 'fake-docs: docs/**/*.md', 'no separator when a rule has no description');
+    });
+
+    describe('--check', () => {
+      const git = (...args) => spawnSync('git', args, { cwd: root, encoding: 'utf8' });
+
+      it('lists the rules that match no tracked or untracked file, and exits 0', () => {
+        git('init', '-q');
+        fs.mkdirSync(path.join(root, 'src'));
+        fs.writeFileSync(path.join(root, 'src', 'a.py'), '');
+        fs.writeFileSync(path.join(root, 'Makefile'), '');
+        const result = run(['--check']);
+        assert.equal(result.status, 0);
+        assert.match(result.stdout, /^3 of 6 rules match at least one file/);
+        assert.match(result.stdout, /No file in this repository matches:/);
+        assert.match(result.stdout, /^ {2}fake-web: /m);
+        assert.doesNotMatch(result.stdout, /^ {2}fake-python: /m);
+        assert.doesNotMatch(result.stdout, /^ {2}fake-makefile: /m);
+        assert.match(result.stdout, /^ {2}fake-docs: /m);
+      });
+
+      it('does not list anything when every rule matches', () => {
+        git('init', '-q');
+        for (const rel of ['a.py', 'app.js', 'src/legacy/x.txt', 'docs/a.md', 'Makefile', 'q.sql']) {
+          fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+          fs.writeFileSync(path.join(root, rel), '');
+        }
+        const result = run(['--check']);
+        assert.equal(result.status, 0);
+        assert.doesNotMatch(result.stdout, /No file in this repository matches/);
+      });
+
+      it('fails with a message outside a git repository', () => {
+        const result = run(['--check']);
+        assert.equal(result.status, 1);
+        assert.match(result.stderr, /needs a git repository/);
+      });
     });
 
     it('prints the matching rules under a header naming the files', () => {

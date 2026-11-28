@@ -119,7 +119,12 @@ For such rules, `.ai-bootstrap/rules.mjs` and the index `.ai-bootstrap/rules.jso
 ```bash
 node .ai-bootstrap/rules.mjs src/server.ts docs/api.md   # rules for these files
 node .ai-bootstrap/rules.mjs --list                      # all rules with their files and globs
+node .ai-bootstrap/rules.mjs --check                     # rules that match no file of this repository
 ```
+
+`--check` is information only and exits with 0: a rule for a language the repository does not use (for example TypeScript in a Python project) is expected to match nothing. It needs a git repository, because it reads the file list from `git ls-files`.
+
+`install` and `sync` also warn about a rule whose glob starts with a folder that does not exist in the repository (for example `miniature-ai-guide/backend/**` in a repository whose root is already `miniature-ai-guide`): such a rule can never apply. Globs that start with a wildcard (`**/backend/**`, `*.py`) are never reported. Use `**/<folder>/**` for a folder whose position in the repository may differ.
 
 The examples assume the repository root as the current folder. The instructions that ai-bootstrap writes for agents (`AGENTS.md`, `sdlc-implementer`, `sdlc-reviewer`) use a path relative to the current folder, `node "$(git rev-parse --show-cdup).ai-bootstrap/rules.mjs" <file>`, so they work from any subfolder.
 
