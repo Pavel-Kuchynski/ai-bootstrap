@@ -17,13 +17,13 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
 - Do not change other artifacts.
 - Do not switch branches or change git state: no `checkout`, `switch`, `reset`, `stash`, `commit`. If the working copy is not on the ticket branch, stop and report it instead of fixing it yourself.
 
-1. Read `plan.md` and all `tasks/task<N>.md` in the ticket folder you were given.
+1. Read `plan.md` and all `tasks/task<N>.md` in the ticket folder you were given. If you were given fix task numbers (a repeat run), re-check only the criteria and "Done when" items those tasks touch, quote the other results from the previous `preflight.md` and mark them "carried over". Always run all tests and the linter again.
 2. Look at the changes: `git diff <base>...HEAD` and `git status` (uncommitted changes count too).
 3. **Rules.** Run `node "$(git rev-parse --show-cdup).ai-bootstrap/rules.mjs" <changed files>` once for all files from step 2 (run it from the repository root, or prefix the paths) and compare the rule headings it prints for each file with the "Rules applied" lines in the "Result" of the task that changed it. A rule the script printed and the task omits, or a rule the task lists and the script did not print, is an unmet item of that task. Only compare the names: do not review the code against the rules, the reviewer does that. If the script is missing or fails, report it in `preflight.md` and continue.
 4. For each task, check every "Done when" item: find the change in the code (`file:line`) and the test that covers it.
 5. Do the same for each acceptance criterion from `plan.md`.
 6. Run the project's tests and the linter, if one is configured. Record the exact command and the outcome. Compare with the "Baseline state" from `discovery/code.md`: mark failures that existed before the ticket separately as pre-existing, not as failed tasks.
-   If a criterion claims that a check fails on bad input (a linter, a formatter, a test, a CI step), reproduce it yourself: a temporary file outside the index, a run, then delete the file. The executor's report about this does not count as confirmation. If it cannot be reproduced locally (for example, a real CI is needed), move the criterion to "Post-deploy".
+   If a criterion claims that a check fails on bad input (a linter, a formatter, a test, a CI step), reproduce it yourself: a temporary file outside the index, a run, then delete the file. Do this only for a criterion that makes such a claim; do not add mutation checks of your own. The executor's report about this does not count as confirmation. If it cannot be reproduced locally (for example, a real CI is needed), move the criterion to "Post-deploy".
    If `git status` shows modified files while `git diff --stat` is empty, that is line-ending noise, not extra changes (see the "Environment" section in `artifacts.md`).
 7. Do not mark criteria that can only be verified after rollout (in the real environment) as done. Add them to the "Post-deploy" section as "not checked".
 8. Find changes that belong to no task (extra files, debug code, commented-out code).
