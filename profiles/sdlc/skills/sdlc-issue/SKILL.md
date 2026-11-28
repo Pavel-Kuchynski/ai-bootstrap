@@ -1,19 +1,19 @@
 ---
 name: sdlc-issue
-description: Этап 1 SDLC. Читает issue из GitHub, сохраняет его в .sdlc/<TICKET>/discovery/issue.md и переводит тикет в работу. Используй в начале работы над тикетом.
+description: SDLC stage 1. Reads a GitHub issue, saves it to .sdlc/<TICKET>/discovery/issue.md and moves the ticket into work. Use at the start of work on a ticket.
 ---
 
-# SDLC 1: чтение issue
+# SDLC 1: read the issue
 
-## Артефакты
+## Artifacts
 
-Артефакты тикета лежат в `.sdlc/<TICKET>/`. Структура папки и общие правила оформления — в [artifacts.md](../sdlc/artifacts.md).
+Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general formatting rules are in [artifacts.md](../sdlc/artifacts.md).
 
-- Создаёт: `.sdlc/<TICKET>/discovery/issue.md`.
-- Другие артефакты не меняй.
+- Creates: `.sdlc/<TICKET>/discovery/issue.md`.
+- Do not change other artifacts.
 
-1. Прочитай issue: `gh issue view <TICKET> --json number,title,body,labels,assignees,comments,url`. Если `gh` не найден в текущей оболочке, попробуй другую (на Windows — PowerShell) и полный путь, например `C:\Program Files\GitHub CLI\gh.exe`. Если `gh` недоступен совсем или нет доступа, остановись и попроси пользователя вставить текст issue.
-2. Сохрани `.sdlc/<TICKET>/discovery/issue.md`:
+1. Read the issue: `gh issue view <TICKET> --json number,title,body,labels,assignees,comments,url`. If `gh` is not found in the current shell, try another one (PowerShell on Windows) and the full path, for example `C:\Program Files\GitHub CLI\gh.exe`. If `gh` is unavailable altogether or you have no access, stop and ask the user to paste the issue text.
+2. Save `.sdlc/<TICKET>/discovery/issue.md`:
 
    ```markdown
    ---
@@ -24,22 +24,22 @@ description: Этап 1 SDLC. Читает issue из GitHub, сохраняет
 
    # <title>
 
-   ## Текст issue
-   <body без изменений>
+   ## Issue text
+   <body unchanged>
 
-   ## Комментарии
-   <автор, дата: текст — по каждому комментарию; «нет», если их нет>
+   ## Comments
+   <author, date: text, one entry per comment; "none" if there are no comments>
 
-   ## Требования
-   - <требования, выписанные из текста своими словами, по одному на строку>
+   ## Requirements
+   - <requirements extracted from the text in your own words, one per line>
 
-   ## Неясности
-   - <что непонятно или противоречиво; вопросы пойдут в обсуждение плана>
+   ## Ambiguities
+   - <what is unclear or contradictory; the questions go into the plan discussion>
    ```
 
-   Раздел «Текст issue» не правь: это источник. Толкование пиши только в «Требования» и «Неясности».
-3. Переведи тикет в работу:
-   - назначь себя: `gh issue edit <TICKET> --add-assignee @me`;
-   - добавь метку: `gh issue edit <TICKET> --add-label in-progress`. Если метки нет в репозитории, создай её: `gh label create in-progress`.
-   - Если в репозитории используется GitHub Projects со своим полем статуса, не меняй его сам, а скажи об этом пользователю (поддержка Projects — следующая итерация).
-4. Создай ветку от актуальной основной ветки: `<type>/<TICKET>-<short-slug>`, например `feat/42-export-csv`. Если уже есть ветка с номером тикета, переключись на неё. Перед переключением проверь `git status`: незакоммиченные изменения не должны потеряться. После переключения убедись, что `git branch --show-current` показывает ветку тикета.
+   Do not edit the "Issue text" section: it is the source. Write interpretation only in "Requirements" and "Ambiguities".
+3. Move the ticket into work:
+   - assign yourself: `gh issue edit <TICKET> --add-assignee @me`;
+   - add a label: `gh issue edit <TICKET> --add-label in-progress`. If the label does not exist in the repository, create it: `gh label create in-progress`.
+   - If the repository uses GitHub Projects with its own status field, do not change it yourself; tell the user instead (Projects support is the next iteration).
+4. Create a branch from the up-to-date main branch: `<type>/<TICKET>-<short-slug>`, for example `feat/42-export-csv`. If a branch with the ticket number already exists, switch to it. Before switching, check `git status`: uncommitted changes must not be lost. After switching, make sure `git branch --show-current` shows the ticket branch.

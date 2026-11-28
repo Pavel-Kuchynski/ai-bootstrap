@@ -1,25 +1,25 @@
 ---
 name: sdlc-postdeploy
-description: Этап 10 SDLC. После мерджа и выката проверяет критерии приёмки, которые проверяются только в реальном окружении, и записывает результат в .sdlc/<TICKET>/verification/post-deploy.md. Используй после создания PR, когда изменения выкачены.
+description: SDLC stage 10. After merge and rollout, checks the acceptance criteria that can only be verified in a real environment and records the result in .sdlc/<TICKET>/verification/post-deploy.md. Use after the PR is created, once the changes are rolled out.
 ---
 
-# SDLC 10: проверка после деплоя
+# SDLC 10: post-deploy verification
 
-## Артефакты
+## Artifacts
 
-Артефакты тикета лежат в `.sdlc/<TICKET>/`. Структура папки и общие правила оформления — в [artifacts.md](../sdlc/artifacts.md).
+Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general formatting rules are in [artifacts.md](../sdlc/artifacts.md).
 
-- Читает: `.sdlc/<TICKET>/plan.md`, `.sdlc/<TICKET>/verification/preflight.md` (раздел «После деплоя»).
-- Создаёт: `.sdlc/<TICKET>/verification/post-deploy.md`.
-- Изменяет: `.sdlc/<TICKET>/plan.md` — только раздел «Заметки по процессу».
-- Другие артефакты не меняй.
+- Reads: `.sdlc/<TICKET>/plan.md`, `.sdlc/<TICKET>/verification/preflight.md` ("Post-deploy" section).
+- Creates: `.sdlc/<TICKET>/verification/post-deploy.md`.
+- Modifies: `.sdlc/<TICKET>/plan.md`, only the "Process notes" section.
+- Do not modify other artifacts.
 
-Этот этап нужен, когда тикет считается выполненным только после выката: настройка облака, миграция, деплой сервиса. Если в плане нет ни одного такого критерия, запиши `post-deploy.md` со `status: passed` и строкой «критериев после деплоя нет» и закончи.
+This stage is needed when a ticket counts as done only after rollout: a cloud setup, a migration, a service deployment. If the plan has no such criteria at all, write `post-deploy.md` with `status: passed` and the line "no post-deploy criteria", and finish.
 
-1. Выпиши из `plan.md` и из раздела «После деплоя» в `preflight.md` все критерии, которые проверяются только в реальном окружении, и ручные шаги, которые должен был сделать разработчик (например, настройка маршрута в облаке и выкат stage).
-2. Спроси разработчика, выкачены ли изменения и выполнены ли ручные шаги. Если нет, остановись: тикет остаётся открытым, `post-deploy.md` со `status: pending`.
-3. Проверь каждый критерий в реальном окружении. Выполняй только безопасные действия: чтение, запрос на тестовых данных. Не запускай ничего, что меняет рабочее окружение, без явного согласия разработчика. Если проверить самому нельзя (нет доступа, нужны учётные данные), дай разработчику точные шаги и попроси прислать результат.
-4. Запиши `.sdlc/<TICKET>/verification/post-deploy.md`:
+1. List every criterion from `plan.md` and from the "Post-deploy" section of `preflight.md` that can only be checked in a real environment, along with the manual steps the developer was supposed to do (for example, configuring a route in the cloud and rolling out stage).
+2. Ask the developer whether the changes are rolled out and the manual steps are done. If not, stop: the ticket stays open and `post-deploy.md` gets `status: pending`.
+3. Check each criterion in the real environment. Take only safe actions: reads, requests against test data. Do not run anything that changes the live environment without the developer's explicit consent. If you cannot check it yourself (no access, credentials needed), give the developer the exact steps and ask them to send back the result.
+4. Write `.sdlc/<TICKET>/verification/post-deploy.md`:
 
    ```markdown
    ---
@@ -27,19 +27,19 @@ description: Этап 10 SDLC. После мерджа и выката пров�
    status: passed | failed | pending
    ---
 
-   # Проверка после деплоя
+   # Post-deploy verification
 
-   ## Критерии
-   - [x] <критерий> — как проверено и что получили
-   - [ ] <критерий> — что не так
+   ## Criteria
+   - [x] <criterion> — how it was checked and what we got
+   - [ ] <criterion> — what is wrong
 
-   ## Ручные шаги
-   - [x] <шаг, который делал разработчик> — подтверждено
+   ## Manual steps
+   - [x] <step the developer did> — confirmed
 
-   ## Итог
-   Одна-две строки.
+   ## Summary
+   One or two lines.
    ```
 
-5. `status: passed` — все критерии отмечены. Тогда скажи разработчику, что issue можно закрыть: если PR был с `Refs #<TICKET>`, закрывает issue разработчик (или ты по его просьбе: `gh issue close <TICKET>`).
-   Если разработчик решил закрыть тикет без какого-то критерия или ручного шага, не отмечай этот пункт в отчёте выполненным, запиши решение в «Итог» и убедись, что на пункт есть отдельный issue (заведи, если нет). Закрытый тикет с невыполненным пунктом без issue — потерянный хвост.
-6. `status: failed` — заведи задачи на исправление (`sdlc-implement`) и пройди этапы 7–9 заново. Новый коммит и PR тоже со `Refs`.
+5. `status: passed` means all criteria are checked off. Then tell the developer the issue can be closed: if the PR used `Refs #<TICKET>`, the developer closes the issue (or you do, at their request: `gh issue close <TICKET>`).
+   If the developer decides to close the ticket without some criterion or manual step, do not mark that item as done in the report. Record the decision in "Summary" and make sure the item has a separate issue (open one if it does not). A closed ticket with an unfinished item and no issue is a lost loose end.
+6. `status: failed`: open fix tasks (`sdlc-implement`) and go through stages 7-9 again. The new commit and PR also use `Refs`.

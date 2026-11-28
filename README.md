@@ -123,28 +123,28 @@ node .ai-bootstrap/rules.mjs --list                      # all rules with their 
 
 The glob is relative to the repository root: `**`, `*`, `?`, `{a,b}`. A glob without `/` is also matched against the file name in any folder, so `*.ts` works like `**/*.ts`. Node.js is required in the agent's environment.
 
-## Профиль `sdlc`
+## The `sdlc` profile
 
-Черновик фреймворка, который ведёт GitHub issue от чтения тикета до pull request. Расширяет `developer`. Точка входа — скил `sdlc`: он определяет текущий этап по артефактам в `.sdlc/<TICKET>/` и вызывает скил этапа.
+A draft framework that takes a GitHub issue from reading the ticket to a pull request. It extends `developer`. The entry point is the `sdlc` skill: it determines the current stage from the artifacts in `.sdlc/<TICKET>/` and calls the skill for that stage.
 
-| # | Скил | Субагент | Артефакт |
-|---|------|----------|----------|
-| 1 | `sdlc-issue` | — | `discovery/issue.md`, issue в in-progress |
+| # | Skill | Subagent | Artifact |
+|---|-------|----------|----------|
+| 1 | `sdlc-issue` | — | `discovery/issue.md`, issue set to in-progress |
 | 2 | `sdlc-discovery` | `sdlc-explorer` | `discovery/code.md` |
 | 3 | `sdlc-plan` | — | `plan.md` |
-| 4 | `sdlc-plan-review` | — | `plan.md` со `status: approved` |
+| 4 | `sdlc-plan-review` | — | `plan.md` with `status: approved` |
 | 5 | `sdlc-tasks` | — | `tasks/task<N>.md` |
-| 6 | `sdlc-implement` | `sdlc-implementer` (TDD) | код, `tasks/*` со `status: done` |
+| 6 | `sdlc-implement` | `sdlc-implementer` (TDD) | code, `tasks/*` with `status: done` |
 | 7 | `sdlc-preflight` | `sdlc-verifier` | `verification/preflight.md` |
 | 8 | `sdlc-review` | `sdlc-reviewer` | `verification/final-report-N.md` |
-| 9 | `sdlc-ship` | — | коммит, push, PR |
+| 9 | `sdlc-ship` | — | commit, push, PR |
 | 10 | `sdlc-postdeploy` | — | `verification/post-deploy.md` |
 
-На этапах 4 и 9 работа останавливается до подтверждения разработчика. Этап 10 нужен, когда тикет закрывается только после выката или ручных действий (настройка облака): до него коммит содержит `Refs #N`, а `Closes #N` ставится, если таких критериев нет. Структура `.sdlc/` и общие правила оформления артефактов описаны в `skills/sdlc/artifacts.md`. Папка `rules/` профиля оставлена под правила для имплементера и ревьюера. Нужен `gh` с авторизацией.
+Work stops at stages 4 and 9 until the developer confirms. Stage 10 is needed when a ticket is closed only after a rollout or manual actions (cloud setup): until then the commit contains `Refs #N`, and `Closes #N` is used if there are no such criteria. The structure of `.sdlc/` and the general rules for formatting artifacts are described in `skills/sdlc/artifacts.md`. The profile's `rules/` folder is reserved for rules for the implementer and the reviewer. An authenticated `gh` is required.
 
-Все субагенты профиля работают на модели `sonnet` (поле `model` в их frontmatter). Для Copilot это поле не переносится. Исследование проверяет исходное состояние (тесты и линтер) и, где это безопасно, внешнюю конфигурацию в режиме read-only. Preflight и ревью всегда выполняют субагенты, а не оркестратор. Папку `.sdlc/` нужно держать в игноре git: оркестратор проверяет это перед началом работы.
+All of the profile's subagents run on the `sonnet` model (the `model` field in their frontmatter). This field is not carried over to Copilot. Discovery checks the baseline state (tests and linter) and, where it is safe, external configuration in read-only mode. Preflight and review are always run by subagents, not by the orchestrator. The `.sdlc/` folder must be kept in git's ignore list: the orchestrator checks this before starting work.
 
-Каждый артефакт ведёт раздел «Побочные находки», и перед коммитом оркестратор показывает их сводку разработчику. Ручные шаги из плана сразу заводятся отдельными issue. Допущения плана об окружении проверяются командой до утверждения, а в `artifacts.md` описано, как на Windows отличить шум концов строк (`core.autocrlf`) от реальных правок. Небольшие тикеты не дробятся на много задач.
+Every artifact keeps a "Side findings" section, and before the commit the orchestrator shows the developer a summary of them. Manual steps from the plan are immediately opened as separate issues. The plan's assumptions about the environment are verified with a command before approval, and `artifacts.md` describes how to tell line-ending noise (`core.autocrlf`) from real edits on Windows. Small tickets are not split into many tasks.
 
 ## Lock-файл и конфликты
 

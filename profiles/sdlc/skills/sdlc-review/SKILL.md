@@ -1,23 +1,23 @@
 ---
 name: sdlc-review
-description: Этап 8 SDLC. Отдельное код-ревью изменений тикета с отчётами .sdlc/<TICKET>/verification/final-report-N.md и повторной проверкой после исправлений. Используй после успешного preflight.
+description: SDLC stage 8. A separate code review of the ticket's changes with reports in .sdlc/<TICKET>/verification/final-report-N.md and a re-check after fixes. Use after a successful preflight.
 ---
 
-# SDLC 8: ревью
+# SDLC 8: review
 
-## Артефакты
+## Artifacts
 
-Артефакты тикета лежат в `.sdlc/<TICKET>/`. Структура папки и общие правила оформления — в [artifacts.md](../sdlc/artifacts.md).
+Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general formatting rules are in [artifacts.md](../sdlc/artifacts.md).
 
-- Читает: `.sdlc/<TICKET>/plan.md`, `.sdlc/<TICKET>/verification/preflight.md`, `.sdlc/<TICKET>/verification/final-report-<N-1>.md`.
-- Создаёт: `.sdlc/<TICKET>/verification/final-report-N.md` (через субагента `sdlc-reviewer`).
-- Изменяет: `.sdlc/<TICKET>/verification/final-report-N.md` — отметки «отклонено».
-- Другие артефакты не меняй.
+- Reads: `.sdlc/<TICKET>/plan.md`, `.sdlc/<TICKET>/verification/preflight.md`, `.sdlc/<TICKET>/verification/final-report-<N-1>.md`.
+- Creates: `.sdlc/<TICKET>/verification/final-report-N.md` (through the `sdlc-reviewer` subagent).
+- Modifies: `.sdlc/<TICKET>/verification/final-report-N.md`, only the "rejected" marks.
+- Do not change other artifacts.
 
-1. Убедись, что у `verification/preflight.md` стоит `status: passed`.
-2. Определи номер отчёта N: на единицу больше последнего `final-report-*.md` (первый — `final-report-1.md`).
-3. Поручи ревью субагенту `sdlc-reviewer`: передай путь к папке тикета, номер N и путь к предыдущему отчёту, если он есть. Повторные ревью тоже делает субагент. Если субагенты недоступны, выполни его инструкцию сам, но в отдельном заходе, не смешивая с разработкой, и скажи об этом разработчику.
-4. Прочитай `verification/final-report-N.md`.
-   - `status: passed` — ревью пройдено, переходи к `sdlc-ship`.
-   - `status: changes-requested` — покажи замечания разработчику. Замечания, с которыми разработчик не согласен, отметь в отчёте как «отклонено: <причина>». Для остальных заведи задачи на исправление (`sdlc-implement`), выполни их, пройди `sdlc-preflight` и повтори этот этап: получится `final-report-<N+1>.md`.
-5. Если после трёх кругов ревью всё ещё есть замечания, остановись и обсуди с разработчиком, что делать дальше.
+1. Make sure `verification/preflight.md` has `status: passed`.
+2. Determine the report number N: one more than the latest `final-report-*.md` (the first is `final-report-1.md`).
+3. Hand the review to the `sdlc-reviewer` subagent: pass the path to the ticket folder, the number N, and the path to the previous report if there is one. Repeat reviews are also done by the subagent. If subagents are unavailable, follow its instructions yourself, but in a separate pass, not mixed with development, and tell the developer.
+4. Read `verification/final-report-N.md`.
+   - `status: passed`: the review is passed, move on to `sdlc-ship`.
+   - `status: changes-requested`: show the remarks to the developer. Mark remarks the developer disagrees with in the report as "rejected: <reason>". For the rest, create fix tasks (`sdlc-implement`), complete them, go through `sdlc-preflight`, and repeat this stage: the result is `final-report-<N+1>.md`.
+5. If remarks remain after three review rounds, stop and discuss with the developer what to do next.

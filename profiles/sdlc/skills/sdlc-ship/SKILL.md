@@ -1,25 +1,25 @@
 ---
 name: sdlc-ship
-description: Этап 9 SDLC. После пройденных проверок создаёт коммит, отправляет ветку в репозиторий и открывает pull request. Используй после успешного ревью.
+description: SDLC stage 9. Once the checks have passed, creates a commit, pushes the branch to the repository, and opens a pull request. Use after a successful review.
 ---
 
-# SDLC 9: коммит и pull request
+# SDLC 9: commit and pull request
 
-## Артефакты
+## Artifacts
 
-Артефакты тикета лежат в `.sdlc/<TICKET>/`. Структура папки и общие правила оформления — в [artifacts.md](../sdlc/artifacts.md).
+Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general formatting rules are in [artifacts.md](../sdlc/artifacts.md).
 
-- Читает: `.sdlc/<TICKET>/verification/preflight.md`, `.sdlc/<TICKET>/verification/final-report-N.md` (последний), `.sdlc/<TICKET>/discovery/issue.md`, `.sdlc/<TICKET>/discovery/code.md`, `.sdlc/<TICKET>/plan.md`, `.sdlc/<TICKET>/tasks/task<N>.md` (раздел «Побочные находки»).
-- Другие артефакты не меняй.
+- Reads: `.sdlc/<TICKET>/verification/preflight.md`, `.sdlc/<TICKET>/verification/final-report-N.md` (the latest), `.sdlc/<TICKET>/discovery/issue.md`, `.sdlc/<TICKET>/discovery/code.md`, `.sdlc/<TICKET>/plan.md`, `.sdlc/<TICKET>/tasks/task<N>.md` ("Side findings" section).
+- Do not modify other artifacts.
 
-1. Проверь, что последний `verification/final-report-N.md` в статусе `passed`, а `preflight.md` — в статусе `passed`. Если нет, вернись к нужному этапу.
-2. Подготовь тексты коммита и PR и проверь их на публичность (см. [artifacts.md](../sdlc/artifacts.md), раздел «Публичный репозиторий»). В них не должно быть идентификаторов инфраструктуры (ID ресурсов и аккаунтов, внутренние адреса), готовых команд с ними, секретов и токенов. Если репозиторий публичный, а в тексте такое нашлось, перепиши до показа разработчику.
-3. Покажи разработчику итог: список изменённых файлов, результат тестов, ссылку на последний отчёт ревью, тексты коммита и PR. Отдельным списком — побочные находки из `code.md`, задач, `preflight.md` и отчётов ревью (см. раздел «Побочные находки» в [artifacts.md](../sdlc/artifacts.md)): по каждой спроси, исправить, завести issue или отклонить. Получи явное подтверждение на коммит и push. Итог держи коротким: подробности уже в артефактах.
-4. Добавь в индекс только файлы, изменённые по задачам (`git add <files>`, не `git add -A`). Подтверждение на шаге 3 — это и есть разрешение на индексацию: скил `commit-message` не должен останавливаться из-за того, что файлы проиндексированы вами. Папку `.sdlc/` в коммит не добавляй, если разработчик не попросил об этом. Проверь `git status`: в индексе только нужное.
-5. Сообщение коммита — по скилу `commit-message` (он следует стилю истории репозитория). В конце тела:
-   - `Closes #<TICKET>`, если в плане нет критериев «после деплоя»;
-   - `Refs #<TICKET>`, если такие критерии есть: issue закроется после этапа 10 (`sdlc-postdeploy`), а не при мердже.
-6. Отправь ветку: `git push -u origin <branch>`.
-7. Открой PR по скилу `pull-request`. В разделе «Why» дай ссылку на issue, в «How to test» — команды из `preflight.md`. Если остались ручные шаги разработчика или критерии «после деплоя», перечисли их в PR без идентификаторов инфраструктуры и скажи, что тикет закроется после проверки.
-8. Верни ссылку на PR и оставь в issue комментарий со ссылкой: `gh issue comment <TICKET> --body "PR: <url>"`. Если остались шаги после выката, напомни об этом разработчику и предложи запустить `sdlc-postdeploy`, когда изменения будут выкачены.
-9. Заведи issue, о которых договорились на шаге 3 и на этапе 4 (ручные шаги), если они ещё не заведены: `gh issue create`, в тексте ссылка на тикет, без идентификаторов инфраструктуры. Ссылки на новые issue добавь в комментарий к тикету.
+1. Check that the latest `verification/final-report-N.md` has `status: passed` and that `preflight.md` has `status: passed`. If not, go back to the relevant stage.
+2. Prepare the commit and PR texts and check them for public exposure (see [artifacts.md](../sdlc/artifacts.md), section "Public repository"). They must not contain infrastructure identifiers (resource and account IDs, internal addresses), ready-made commands that include them, secrets, or tokens. If the repository is public and the text contains any of these, rewrite it before showing it to the developer.
+3. Show the developer the summary: the list of changed files, the test results, a link to the latest review report, and the commit and PR texts. Show the side findings from `code.md`, the tasks, `preflight.md`, and the review reports as a separate list (see the "Side findings" section in [artifacts.md](../sdlc/artifacts.md)): for each one, ask whether to fix it, open an issue, or reject it. Get explicit confirmation for the commit and push. Keep the summary short: the details are already in the artifacts.
+4. Stage only the files changed by the tasks (`git add <files>`, not `git add -A`). The confirmation in step 3 is the permission to stage: the `commit-message` skill must not stop just because you staged the files. Do not add the `.sdlc/` folder to the commit unless the developer asked for it. Check `git status`: only the intended files are staged.
+5. Write the commit message with the `commit-message` skill (it follows the repository's history style). At the end of the body:
+   - `Closes #<TICKET>` if the plan has no "post-deploy" criteria;
+   - `Refs #<TICKET>` if it does: the issue will be closed after stage 10 (`sdlc-postdeploy`), not on merge.
+6. Push the branch: `git push -u origin <branch>`.
+7. Open the PR with the `pull-request` skill. In the "Why" section link the issue; in "How to test" give the commands from `preflight.md`. If manual developer steps or "post-deploy" criteria remain, list them in the PR without infrastructure identifiers and say that the ticket will be closed after verification.
+8. Return the PR link and leave a comment with it on the issue: `gh issue comment <TICKET> --body "PR: <url>"`. If post-rollout steps remain, remind the developer and suggest running `sdlc-postdeploy` once the changes are rolled out.
+9. Open the issues agreed on in step 3 and in stage 4 (manual steps) if they have not been opened yet: `gh issue create`, with a link to the ticket in the text and no infrastructure identifiers. Add the links to the new issues to the ticket comment.
