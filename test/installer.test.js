@@ -241,6 +241,14 @@ describe('sdlc agents and rules', () => {
     }
   });
 
+  it('implementer reports the rule names the script printed and the verifier compares them', () => {
+    const implementer = fs.readFileSync(path.join(profiles, 'sdlc', 'agents', 'sdlc-implementer.md'), 'utf8');
+    assert.match(implementer, /exactly as the script printed them/);
+    const verifier = fs.readFileSync(path.join(profiles, 'sdlc', 'agents', 'sdlc-verifier.md'), 'utf8');
+    assert.ok(verifier.includes('node "$(git rev-parse --show-cdup).ai-bootstrap/rules.mjs" <changed files>'));
+    assert.match(verifier, /"Rules applied"/);
+  });
+
   it('installs the rules script with the sdlc profile for every target', () => {
     install({ cwd, profiles: ['sdlc'], targets: TARGET_NAMES });
     assert.ok(exists('.ai-bootstrap/rules.mjs'));
