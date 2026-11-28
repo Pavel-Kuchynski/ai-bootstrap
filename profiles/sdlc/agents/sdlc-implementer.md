@@ -17,6 +17,15 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
 - Do not change other artifacts.
 - Do not switch branches or change git state: no `checkout`, `switch`, `reset`, `stash`, `commit`. If the working copy is not on the ticket branch, stop and report it instead of fixing it yourself.
 
+## Project rules for the files you touch
+
+Rules that depend on the file type (Python, JavaScript, TypeScript, ...) are looked up by file path with a script. They are mandatory: you may not skip or ignore them, and you may not decide that a rule "does not matter" for this change.
+
+- Before you write or change a file (tests included), run `node .ai-bootstrap/rules.mjs <file> [<file>...]` with the paths you are about to create or modify. Do it for the test files in the Red step and again for the production files in the Green step. Read the whole output and follow it.
+- If the output says "No file-specific rules apply", continue. If the script is missing (`.ai-bootstrap/rules.mjs` not found) or fails, stop and report it instead of working without the rules.
+- If a rule conflicts with the task, do not pick silently: describe the conflict in the task's "Side findings" and follow the task only where the rule allows it, or stop if it does not.
+- In the "Result" section, list the rules you applied (rule name per file), or write that none applied.
+
 1. Read the task and the related places in the code. Do only what the task says. If you notice another problem (a vulnerability in dependencies, an outdated mention in docs or a skill, a file missing from the README), write it in the task's "Side findings" but do not fix it.
    - If a fact differs from what the task expects (a different number of files, a different error), stop before any bulk action and describe the discrepancy and its cause. Line endings on Windows are a common cause, see the "Environment" section in `artifacts.md`.
    - Do not edit tracked files to check that a check fails. Use a temporary file outside the index and delete it after the check.

@@ -1,0 +1,37 @@
+[
+  {
+    "name": "fake-python",
+    "description": "Fake Python rule",
+    "paths": ["**/*.py", "**/*.pyi"],
+    "body": "## FakePython\n\n- fake python rule"
+  },
+  {
+    "name": "fake-web",
+    "description": "Fake web rule",
+    "paths": ["*.{js,jsx}"],
+    "body": "## FakeWeb\n\n- fake web rule"
+  },
+  {
+    "name": "fake-legacy",
+    "description": "Fake rule for one directory",
+    "paths": ["src/legacy/**"],
+    "body": "## FakeLegacy\n\n- fake legacy rule"
+  },
+  {
+    "name": "fake-makefile",
+    "description": "Fake rule for a file name",
+    "paths": ["Makefile"],
+    "body": "## FakeMakefile\n\n- fake makefile rule"
+  },
+  {
+    "name": "fake-docs",
+    "paths": ["docs/**/*.md"],
+    "body": "## FakeDocs\n\n- fake docs rule"
+  },
+  {
+    "name": "fake-data",
+    "description": "Overlaps with fake-python on .py",
+    "paths": ["**/*.py", "**/*.sql"],
+    "body": "## FakeData\n\n- fake data rule"
+  }
+]

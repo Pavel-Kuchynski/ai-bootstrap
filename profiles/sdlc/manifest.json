@@ -1,7 +1,7 @@
 {
   "$schema": "../../schemas/manifest.schema.json",
   "name": "sdlc",
-  "description": "SDLC pipeline from a GitHub issue to a pull request: discovery, plan, tasks, TDD implementation, preflight, review, ship",
+  "description": "SDLC pipeline from a GitHub issue to a pull request: discovery, plan, tasks, TDD implementation, preflight, review, ship, plus language rules picked by file path",
   "version": "0.1.0",
   "extends": ["developer"],
   "agents": [
@@ -22,5 +22,6 @@
     "skills/sdlc-review",
     "skills/sdlc-ship",
     "skills/sdlc-postdeploy"
-  ]
+  ],
+  "rules": ["rules/typescript.md", "rules/python.md", "rules/javascript.md"]
 }

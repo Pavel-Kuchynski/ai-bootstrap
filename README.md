@@ -90,8 +90,8 @@ The choice is saved in `.ai-bootstrap.lock.json`, and the following `install` an
 |---|---|---|---|
 | Agents | `.claude/agents/<name>.md` | `.github/agents/<name>.agent.md` | — |
 | Skills | `.claude/skills/<name>/` | `.github/skills/<name>/` | — |
-| Rules without `globs` | `.claude/rules/<name>.md` | block in `.github/copilot-instructions.md` | block in `AGENTS.md` |
-| Rules with `globs` | `.claude/rules/<name>.md` with `paths:` + hook in `.claude/settings.json` | `.github/instructions/<name>.instructions.md` with `applyTo:` | `.ai-bootstrap/rules.mjs` + instruction in `AGENTS.md` |
+| Rules without `paths` | `.claude/rules/<name>.md` | block in `.github/copilot-instructions.md` | block in `AGENTS.md` |
+| Rules with `paths` | `.claude/rules/<name>.md` with `paths:` + hook in `.claude/settings.json` | `.github/instructions/<name>.instructions.md` with `applyTo:` + `.ai-bootstrap/rules.mjs` | `.ai-bootstrap/rules.mjs` + instruction in `AGENTS.md` |
 
 Target paths are defined in `src/targets.js`. A new target is added there too.
 
@@ -101,14 +101,18 @@ If `AGENTS.md` or `copilot-instructions.md` already exist, ai-bootstrap manages 
 
 ## Rules for files the agent edits
 
-A rule can have a `globs` field in its frontmatter. Then it applies only to matching files and takes no context while the agent isn't working with them:
+A rule can have a `paths` field in its frontmatter: a list of globs. Then it applies only to matching files and takes no context while the agent isn't working with them:
 
 ```markdown
 ---
-description: TypeScript conventions
-globs: ["**/*.ts", "**/*.mts"]
+description: Python conventions
+paths:
+  - "**/*.py"
+  - "**/*.pyi"
 ---
 ```
+
+The `sdlc` profile ships such rules for TypeScript, JavaScript and Python. The old `globs` field is rejected with an error: rename it to `paths`.
 
 For such rules, `.ai-bootstrap/rules.mjs` and the index `.ai-bootstrap/rules.json` are installed into the repository:
 
@@ -119,7 +123,8 @@ node .ai-bootstrap/rules.mjs --list                      # all rules with their 
 
 - **Claude Code.** A `PreToolUse` hook on `Edit|Write|MultiEdit|NotebookEdit` is added to `.claude/settings.json`. Before an edit, the hook takes the path from `tool_input.file_path` and passes the matching rules to the agent via `additionalContext`. Each rule is passed once per session. An error in the hook does not block the edit. The rest of `settings.json` is not changed: ai-bootstrap's own hook is found by the `.ai-bootstrap/` path in its command.
 - **CodeMie, Codex, etc. (AGENTS.md).** Per-file rules are not inserted into `AGENTS.md`. Instead, it contains an instruction to call the script before editing, plus a list of rules with their globs.
-- **Copilot** applies `applyTo` itself, so it doesn't need the script.
+- **Copilot** applies `applyTo` itself. The script is installed too, so agents that look rules up by file path can call it.
+- **SDLC agents.** `sdlc-implementer` and `sdlc-reviewer` must run the script for the files they create, change or review and follow its output. They stop and report if the script is missing.
 
 The glob is relative to the repository root: `**`, `*`, `?`, `{a,b}`. A glob without `/` is also matched against the file name in any folder, so `*.ts` works like `**/*.ts`. Node.js is required in the agent's environment.
 
@@ -140,7 +145,7 @@ A draft framework that takes a GitHub issue from reading the ticket to a pull re
 | 9 | `sdlc-ship` | — | commit, push, PR |
 | 10 | `sdlc-postdeploy` | — | `verification/post-deploy.md` |
 
-Work stops at stages 4 and 9 until the developer confirms. Stage 10 is needed when a ticket is closed only after a rollout or manual actions (cloud setup): until then the commit contains `Refs #N`, and `Closes #N` is used if there are no such criteria. The structure of `.sdlc/` and the general rules for formatting artifacts are described in `skills/sdlc/artifacts.md`. The profile's `rules/` folder is reserved for rules for the implementer and the reviewer. An authenticated `gh` is required.
+Work stops at stages 4 and 9 until the developer confirms. Stage 10 is needed when a ticket is closed only after a rollout or manual actions (cloud setup): until then the commit contains `Refs #N`, and `Closes #N` is used if there are no such criteria. The structure of `.sdlc/` and the general rules for formatting artifacts are described in `skills/sdlc/artifacts.md`. The profile's `rules/` folder holds the language rules (TypeScript, JavaScript, Python) that the implementer and the reviewer must follow. An authenticated `gh` is required.
 
 All of the profile's subagents run on the `sonnet` model (the `model` field in their frontmatter). This field is not carried over to Copilot. Discovery checks the baseline state (tests and linter) and, where it is safe, external configuration in read-only mode. Preflight and review are always run by subagents, not by the orchestrator. The `.sdlc/` folder must be kept in git's ignore list: the orchestrator checks this before starting work.
 
@@ -160,11 +165,11 @@ profiles/
   <profile>/
     manifest.json        # profile manifest
     agents/<name>.md     # subagents (frontmatter: name, description, tools, model)
+    agents/scripts/      # scripts for agents; sdlc/agents/scripts/rules.mjs (rule lookup by file path) is copied into the target repository
     skills/<name>/SKILL.md (+ any auxiliary skill files)
-    rules/<name>.md      # rules (frontmatter: description, globs — optional)
+    rules/<name>.md      # rules (frontmatter: description, paths — optional list of globs)
 schemas/manifest.schema.json
 src/                     # CLI and installer, no external dependencies
-  runtime/rules.mjs      # rule selection script, copied into the target repository
 test/
 ```
 

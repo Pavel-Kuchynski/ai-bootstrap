@@ -31,7 +31,7 @@
       "items": { "type": "string" }
     },
     "rules": {
-      "description": "Rule .md files, relative to the profile directory. Frontmatter \"globs\" scopes a rule to matching files.",
+      "description": "Rule .md files, relative to the profile directory. Frontmatter \"paths\" (a list of globs) scopes a rule to matching files.",
       "type": "array",
       "items": { "type": "string", "pattern": "\\.md$" }
     }

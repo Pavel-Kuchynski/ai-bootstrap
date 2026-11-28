@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { parseFrontmatter } from '../src/frontmatter.js';
 import { listProfiles } from '../src/catalog.js';
 import { ConflictError, LOCK_FILE, drift, install, plan, readLock, sync, uninstall } from '../src/installer.js';
-import { globToRegExp } from '../src/runtime/rules.mjs';
+import { globToRegExp } from '../profiles/sdlc/agents/scripts/rules.mjs';
 import { TARGET_NAMES } from '../src/targets.js';
 
 let cwd;
@@ -21,7 +21,7 @@ afterEach(() => fs.rmSync(cwd, { recursive: true, force: true }));
 
 describe('install', () => {
   it('writes every target and a lock file', () => {
-    install({ cwd, profiles: ['developer'], targets: TARGET_NAMES });
+    install({ cwd, profiles: ['sdlc'], targets: TARGET_NAMES });
 
     assert.ok(exists('.claude/agents/code-reviewer.md'));
     assert.ok(exists('.claude/agents/test-writer.md'));
@@ -39,10 +39,10 @@ describe('install', () => {
     assert.match(agentsMd, /## Engineering rules[\s\S]*## File-specific rules[\s\S]*node \.ai-bootstrap\/rules\.mjs/);
     assert.doesNotMatch(agentsMd, /## TypeScript/, 'scoped rules are fetched by the script, not inlined');
     assert.ok(exists('.ai-bootstrap/rules.mjs'));
-    assert.deepEqual(JSON.parse(read('.ai-bootstrap/rules.json')).map((r) => r.name), ['typescript']);
+    assert.deepEqual(JSON.parse(read('.ai-bootstrap/rules.json')).map((r) => r.name).sort(), ['javascript', 'python', 'typescript']);
 
     const lock = readLock(cwd);
-    assert.deepEqual(lock.profiles, ['developer']);
+    assert.deepEqual(lock.profiles, ['sdlc']);
     assert.deepEqual(lock.targets, TARGET_NAMES);
     assert.deepEqual(lock.blocks, ['.github/copilot-instructions.md', 'AGENTS.md']);
     assert.deepEqual(lock.hooks, ['.claude/settings.json']);
@@ -116,19 +116,19 @@ describe('rules hook', () => {
     fs.mkdirSync(path.dirname(settingsPath()), { recursive: true });
     fs.writeFileSync(settingsPath(), JSON.stringify(userSettings));
 
-    install({ cwd, profiles: ['developer'], targets: ['claude'] });
+    install({ cwd, profiles: ['sdlc'], targets: ['claude'] });
     const settings = JSON.parse(read('.claude/settings.json'));
     assert.deepEqual(settings.permissions, userSettings.permissions);
     assert.equal(settings.hooks.PreToolUse.length, 2);
     assert.match(settings.hooks.PreToolUse[1].hooks[0].command, /\.ai-bootstrap\/rules\.mjs" --hook$/);
     assert.equal(sync({ cwd }).changes.length, 0, 'hook is not added twice');
 
-    uninstall({ cwd, profiles: ['developer'] });
+    uninstall({ cwd, profiles: ['sdlc'] });
     assert.deepEqual(JSON.parse(read('.claude/settings.json')), userSettings);
   });
 
   it('deletes settings.json it created once the hook is gone', () => {
-    install({ cwd, profiles: ['developer'], targets: ['claude'] });
+    install({ cwd, profiles: ['sdlc'], targets: ['claude'] });
     assert.ok(exists('.claude/settings.json'));
     uninstall({ cwd, profiles: [], all: true });
     assert.deepEqual(fs.readdirSync(cwd), []);
@@ -145,12 +145,20 @@ describe('rules.mjs', () => {
   const script = () => path.join(cwd, '.ai-bootstrap/rules.mjs');
   const run = (args, input) => spawnSync(process.execPath, [script(), ...args], { cwd, input, encoding: 'utf8' });
 
-  beforeEach(() => install({ cwd, profiles: ['developer'], targets: ['agents-md'] }));
+  beforeEach(() => install({ cwd, profiles: ['sdlc'], targets: ['agents-md'] }));
 
   it('prints the rules for the given files', () => {
     assert.match(run(['src/server.ts']).stdout, /## TypeScript/);
     assert.match(run(['README.md']).stdout, /No file-specific rules apply/);
-    assert.match(run(['--list']).stdout, /^typescript: \*\*\/\*\.ts, \*\*\/\*\.mts/);
+    assert.match(run(['--list']).stdout, /^typescript: \*\*\/\*\.ts, \*\*\/\*\.mts/m);
+  });
+
+  it('picks the language rule by file path', () => {
+    const names = (file) => [...run([file]).stdout.matchAll(/^## (\w+)$/gm)].map((m) => m[1]);
+    assert.deepEqual(names('my_code.py'), ['Python']);
+    assert.deepEqual(names('src/deep/app.mjs'), ['JavaScript']);
+    assert.deepEqual(names('src/server.ts'), ['TypeScript']);
+    assert.deepEqual(names('README.md'), []);
   });
 
   it('answers a Claude PreToolUse hook once per session', () => {
@@ -219,5 +227,49 @@ describe('parseFrontmatter', () => {
 
   it('returns the text unchanged when there is no frontmatter', () => {
     assert.deepEqual(parseFrontmatter('# Title\n'), { data: {}, body: '# Title\n' });
+  });
+});
+
+describe('sdlc agents and rules', () => {
+  const profiles = path.join(import.meta.dirname, '..', 'profiles');
+
+  it('implementer and reviewer must look rules up with the script', () => {
+    for (const agent of ['sdlc-implementer', 'sdlc-reviewer']) {
+      const text = fs.readFileSync(path.join(profiles, 'sdlc', 'agents', `${agent}.md`), 'utf8');
+      assert.match(text, /node \.ai-bootstrap\/rules\.mjs <file>/, agent);
+      assert.match(text, /mandatory/, agent);
+    }
+  });
+
+  it('installs the rules script with the sdlc profile for every target', () => {
+    install({ cwd, profiles: ['sdlc'], targets: TARGET_NAMES });
+    assert.ok(exists('.ai-bootstrap/rules.mjs'));
+    const copilotOnly = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-bootstrap-'));
+    try {
+      install({ cwd: copilotOnly, profiles: ['sdlc'], targets: ['copilot'] });
+      assert.ok(fs.existsSync(path.join(copilotOnly, '.ai-bootstrap/rules.mjs')));
+    } finally {
+      fs.rmSync(copilotOnly, { recursive: true, force: true });
+    }
+  });
+
+  it('every file-specific rule scopes itself with a paths list', () => {
+    for (const name of ['typescript', 'python', 'javascript']) {
+      const { data } = parseFrontmatter(fs.readFileSync(path.join(profiles, 'sdlc', 'rules', `${name}.md`), 'utf8'));
+      assert.ok(Array.isArray(data.paths) && data.paths.length > 0, name);
+      assert.equal(data.globs, undefined, name);
+    }
+  });
+
+  it('rejects the legacy globs header', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-bootstrap-profiles-'));
+    try {
+      fs.mkdirSync(path.join(dir, 'p/rules'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'p/manifest.json'), JSON.stringify({ name: 'p', description: 'x', rules: ['rules/old.md'] }));
+      fs.writeFileSync(path.join(dir, 'p/rules/old.md'), '---\nglobs: ["*.py"]\n---\nbody\n');
+      assert.throws(() => plan({ profiles: ['p'], targets: ['claude'], profilesDir: dir }), /renamed to "paths"/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

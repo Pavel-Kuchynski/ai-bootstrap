@@ -95,6 +95,7 @@ function loadItem(kind, source, profile) {
   const { data, body } = parsed;
   if (!NAME.test(name)) throw new Error(`${where}: name "${name}" must be kebab-case`);
   if (data.name !== undefined && data.name !== name) throw new Error(`${where}: frontmatter name "${data.name}" must match "${name}"`);
+  if (kind === 'rules' && data.globs !== undefined) throw new Error(`${where}: frontmatter "globs" was renamed to "paths"`);
   if (kind !== 'rules' && !data.description) throw new Error(`${where}: frontmatter "description" is required`);
   return { kind, name, profile, source, meta: data, body, text };
 }

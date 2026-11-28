@@ -1,0 +1,322 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, it } from 'node:test';
+import { install } from '../src/installer.js';
+import { globToRegExp, matchRules, render } from '../profiles/sdlc/agents/scripts/rules.mjs';
+
+const SCRIPT = path.join(import.meta.dirname, '..', 'profiles', 'sdlc', 'agents', 'scripts', 'rules.mjs');
+const FAKE_RULES = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'fake-rules.json'), 'utf8'));
+// The script treats the parent of its own folder as the repository root.
+const SCRIPT_ROOT = path.dirname(path.dirname(SCRIPT));
+
+const names = (rules) => rules.map((r) => r.name);
+
+describe('globToRegExp', () => {
+  const cases = [
+    ['**/*.py', 'a.py', true],
+    ['**/*.py', 'a/b/c.py', true],
+    ['**/*.py', 'a.pyc', false],
+    ['**/*.py', 'a.py/b.txt', false],
+    ['*.js', 'a.js', true],
+    ['*.js', 'src/a.js', false],
+    ['src/**', 'src/a', true],
+    ['src/**', 'src/a/b/c', true],
+    ['src/**', 'src', false],
+    ['src/**', 'other/src/a', false],
+    ['a/**/b.md', 'a/b.md', true],
+    ['a/**/b.md', 'a/x/y/b.md', true],
+    ['a/**/b.md', 'a/x/c.md', false],
+    ['*.{ts,tsx}', 'a.ts', true],
+    ['*.{ts,tsx}', 'a.tsx', true],
+    ['*.{ts,tsx}', 'a.js', false],
+    ['{src,lib}/*.js', 'lib/a.js', true],
+    ['{src,lib}/*.js', 'test/a.js', false],
+    ['a?.md', 'ab.md', true],
+    ['a?.md', 'a/.md', false],
+    ['a?.md', 'a.md', false],
+    ['./src/*.js', 'src/a.js', true],
+    ['a.b', 'axb', false],
+    ['a+b(1).txt', 'a+b(1).txt', true],
+    ['a+b(1).txt', 'aab1.txt', false],
+    ['{a', '{a', true],
+  ];
+  for (const [glob, file, expected] of cases) {
+    it(`${glob} ${expected ? 'matches' : 'does not match'} ${file}`, () => assert.equal(globToRegExp(glob).test(file), expected));
+  }
+});
+
+describe('matchRules', () => {
+  const match = (files) => names(matchRules(files, FAKE_RULES, SCRIPT_ROOT));
+
+  it('returns nothing for an empty file list or an empty rule list', () => {
+    assert.deepEqual(match([]), []);
+    assert.deepEqual(names(matchRules(['a.py'], [], SCRIPT_ROOT)), []);
+  });
+
+  it('matches by extension in any directory', () => {
+    assert.deepEqual(match(['a.py']), ['fake-python', 'fake-data']);
+    assert.deepEqual(match(['deep/er/a.pyi']), ['fake-python']);
+    assert.deepEqual(match(['a.pyc']), []);
+  });
+
+  it('matches a glob without a slash against the file name in any directory', () => {
+    assert.deepEqual(match(['app.jsx']), ['fake-web']);
+    assert.deepEqual(match(['src/deep/app.js']), ['fake-web']);
+    assert.deepEqual(match(['app.jsx.map']), []);
+    assert.deepEqual(match(['Makefile']), ['fake-makefile']);
+    assert.deepEqual(match(['build/Makefile']), ['fake-makefile']);
+    assert.deepEqual(match(['Makefile.bak']), []);
+  });
+
+  it('keeps a glob with a slash anchored to the repository root', () => {
+    assert.deepEqual(match(['src/legacy/a/b.txt']), ['fake-legacy']);
+    assert.deepEqual(match(['pkg/src/legacy/a.txt']), []);
+    assert.deepEqual(match(['docs/a.md']), ['fake-docs']);
+    assert.deepEqual(match(['docs/x/y/a.md']), ['fake-docs']);
+    assert.deepEqual(match(['other/docs/a.md']), []);
+    assert.deepEqual(match(['docs/a.txt']), []);
+  });
+
+  it('returns every rule that matches, in rule order, each once', () => {
+    assert.deepEqual(match(['a.py', 'b.pyi', 'c.sql']), ['fake-python', 'fake-data']);
+    assert.deepEqual(match(['x.sql', 'Makefile', 'src/legacy/y.py']), ['fake-python', 'fake-legacy', 'fake-makefile', 'fake-data']);
+  });
+
+  it('accepts ./ prefixes and absolute paths inside the repository', () => {
+    assert.deepEqual(match(['./src/a.py']), ['fake-python', 'fake-data']);
+    assert.deepEqual(match([path.join(SCRIPT_ROOT, 'src', 'a.py')]), ['fake-python', 'fake-data']);
+  });
+
+  it('resolves relative paths against the given cwd', () => {
+    const cwd = path.join(SCRIPT_ROOT, 'src', 'legacy');
+    assert.deepEqual(names(matchRules(['a.txt'], FAKE_RULES, cwd)), ['fake-legacy']);
+    assert.deepEqual(names(matchRules(['a.py'], FAKE_RULES, cwd)), ['fake-python', 'fake-legacy', 'fake-data']);
+  });
+
+  it('ignores files outside the repository root', () => {
+    assert.deepEqual(match(['../outside.py']), []);
+    assert.deepEqual(match([path.resolve(SCRIPT_ROOT, '..', '..', 'elsewhere', 'a.py')]), []);
+    assert.deepEqual(match(['../outside.py', 'inside.py']), ['fake-python', 'fake-data']);
+  });
+
+  it('ignores the repository root itself', () => {
+    assert.deepEqual(match(['.']), []);
+  });
+});
+
+describe('render', () => {
+  it('lists the files in the header and separates trimmed rule bodies with blank lines', () => {
+    const rules = [{ body: '\n## One\n\n- a\n\n' }, { body: '## Two\n' }];
+    assert.equal(render(rules, ['a.py', 'dir/b.sql']), 'Project rules for `a.py`, `dir/b.sql` (follow them in this change):\n\n## One\n\n- a\n\n## Two');
+  });
+});
+
+describe('rules.mjs process', () => {
+  let root;
+  const run = (args, input, cwd = root) => spawnSync(process.execPath, [path.join(root, '.ai-bootstrap', 'rules.mjs'), ...args], { cwd, input, encoding: 'utf8' });
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-bootstrap-rules-'));
+    fs.mkdirSync(path.join(root, '.ai-bootstrap'));
+    fs.copyFileSync(SCRIPT, path.join(root, '.ai-bootstrap', 'rules.mjs'));
+    fs.writeFileSync(path.join(root, '.ai-bootstrap', 'rules.json'), JSON.stringify(FAKE_RULES));
+  });
+  afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  describe('cli', () => {
+    it('prints the usage and fails without arguments', () => {
+      const result = run([]);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /usage: node \.ai-bootstrap\/rules\.mjs <file\.\.\.> \| --list \| --hook/);
+      assert.equal(result.stdout, '');
+    });
+
+    it('prints the usage and fails for an unknown option', () => {
+      const result = run(['--bogus', 'a.py']);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /usage:/);
+    });
+
+    it('lists every rule with its paths and description', () => {
+      const lines = run(['--list']).stdout.trim().split('\n');
+      assert.equal(lines.length, FAKE_RULES.length);
+      assert.equal(lines[0], 'fake-python: **/*.py, **/*.pyi — Fake Python rule');
+      assert.equal(lines[4], 'fake-docs: docs/**/*.md', 'no separator when a rule has no description');
+    });
+
+    it('prints the matching rules under a header naming the files', () => {
+      const result = run(['src/a.py', 'Makefile']);
+      assert.equal(result.status, 0);
+      assert.match(result.stdout, /^Project rules for `src\/a\.py`, `Makefile` \(follow them in this change\):/);
+      for (const heading of ['FakePython', 'FakeMakefile', 'FakeData']) assert.match(result.stdout, new RegExp(`## ${heading}`));
+      assert.doesNotMatch(result.stdout, /## FakeWeb|## FakeLegacy|## FakeDocs/);
+    });
+
+    it('says so when no rule applies', () => {
+      const result = run(['notes.txt']);
+      assert.equal(result.status, 0);
+      assert.equal(result.stdout.trim(), 'No file-specific rules apply to these files.');
+    });
+
+    it('treats files outside the repository as having no rules', () => {
+      assert.match(run(['../outside.py']).stdout, /No file-specific rules apply/);
+    });
+
+    it('accepts absolute paths inside the repository', () => {
+      assert.match(run([path.join(root, 'src', 'a.py')]).stdout, /## FakePython/);
+    });
+
+    it('fails with a message when the rule index is missing', () => {
+      fs.rmSync(path.join(root, '.ai-bootstrap', 'rules.json'));
+      const result = run(['a.py']);
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /rules\.json/);
+    });
+  });
+
+  describe('--hook', () => {
+    let sessions;
+    const seenFile = (id) => path.join(os.tmpdir(), `ai-bootstrap-rules-${id.replace(/[^\w-]/g, '_')}.json`);
+    const newSession = () => {
+      const id = `test-${process.pid}-${Date.now()}-${sessions.length}`;
+      sessions.push(id);
+      return id;
+    };
+    const event = (session, toolInput, extra = {}) => JSON.stringify({ session_id: session, cwd: root, tool_name: 'Edit', tool_input: toolInput, ...extra });
+    const context = (result) => (result.stdout ? JSON.parse(result.stdout).hookSpecificOutput.additionalContext : '');
+
+    beforeEach(() => {
+      sessions = [];
+    });
+    afterEach(() => sessions.forEach((id) => fs.rmSync(seenFile(id), { force: true })));
+
+    it('adds the matching rules as PreToolUse context', () => {
+      const result = run(['--hook'], event(newSession(), { file_path: path.join(root, 'src', 'a.py') }));
+      assert.equal(result.status, 0);
+      const output = JSON.parse(result.stdout).hookSpecificOutput;
+      assert.equal(output.hookEventName, 'PreToolUse');
+      assert.match(output.additionalContext, /^Project rules for `src\/a\.py` /);
+      assert.match(output.additionalContext, /## FakePython[\s\S]*## FakeData/);
+    });
+
+    it('passes each rule once per session and only the new ones afterwards', () => {
+      const session = newSession();
+      const first = context(run(['--hook'], event(session, { file_path: 'a.pyi' })));
+      assert.match(first, /## FakePython/);
+      assert.doesNotMatch(first, /## FakeData/);
+      assert.equal(run(['--hook'], event(session, { file_path: 'a.pyi' })).stdout, '');
+      assert.equal(run(['--hook'], event(session, { file_path: 'other/b.pyi' })).stdout, '', 'a different file of the same kind');
+
+      const next = context(run(['--hook'], event(session, { file_path: 'c.py' })));
+      assert.match(next, /## FakeData/, 'FakeData is new in this session');
+      assert.doesNotMatch(next, /## FakePython/, 'FakePython was already passed');
+    });
+
+    it('keeps sessions independent', () => {
+      assert.match(context(run(['--hook'], event(newSession(), { file_path: 'a.py' }))), /## FakePython/);
+      assert.match(context(run(['--hook'], event(newSession(), { file_path: 'a.py' }))), /## FakePython/);
+    });
+
+    it('reads every file of a MultiEdit call', () => {
+      const result = run(['--hook'], event(newSession(), { file_path: 'a.py', edits: [{ file_path: 'src/legacy/b.txt' }, { file_path: 'Makefile' }] }));
+      const text = context(result);
+      for (const heading of ['FakePython', 'FakeLegacy', 'FakeMakefile']) assert.match(text, new RegExp(`## ${heading}`));
+      assert.match(text, /`a\.py`, `src\/legacy\/b\.txt`, `Makefile`/);
+    });
+
+    it('reads the notebook path of a NotebookEdit call', () => {
+      assert.match(context(run(['--hook'], event(newSession(), { notebook_path: 'nb.py' }))), /## FakePython/);
+    });
+
+    it('resolves relative paths against the cwd from the event, then the process cwd', () => {
+      const sub = path.join(root, 'src', 'legacy');
+      fs.mkdirSync(sub, { recursive: true });
+      assert.match(context(run(['--hook'], event(newSession(), { file_path: 'x.txt' }, { cwd: sub }), sub)), /## FakeLegacy/);
+      assert.match(context(run(['--hook'], JSON.stringify({ session_id: newSession(), tool_input: { file_path: 'src/legacy/x.txt' } }))), /## FakeLegacy/);
+    });
+
+    it('stays silent and writes no session state when nothing matches', () => {
+      const session = newSession();
+      for (const toolInput of [{ file_path: 'notes.txt' }, {}, { file_path: '../outside.py' }]) {
+        const result = run(['--hook'], event(session, toolInput));
+        assert.equal(result.status, 0);
+        assert.equal(result.stdout, '');
+      }
+      assert.ok(!fs.existsSync(seenFile(session)));
+    });
+
+    it('stays silent when the event has no tool input', () => {
+      const result = run(['--hook'], JSON.stringify({ session_id: newSession(), cwd: root }));
+      assert.equal(result.status, 0);
+      assert.equal(result.stdout, '');
+    });
+
+    it('records the rules it passed in a session file named from a sanitized session id', () => {
+      const session = `${newSession()}/with weird:chars`;
+      sessions.push(session);
+      run(['--hook'], event(session, { file_path: 'a.py' }));
+      assert.deepEqual(JSON.parse(fs.readFileSync(seenFile(session), 'utf8')).sort(), ['fake-data', 'fake-python']);
+    });
+
+    it('starts over when the session file is corrupt', () => {
+      const session = newSession();
+      fs.writeFileSync(seenFile(session), '{not json');
+      assert.match(context(run(['--hook'], event(session, { file_path: 'a.py' }))), /## FakePython/);
+      assert.deepEqual(JSON.parse(fs.readFileSync(seenFile(session), 'utf8')).sort(), ['fake-data', 'fake-python']);
+    });
+
+    it('never blocks the edit: bad input exits 0 and reports on stderr', () => {
+      for (const input of ['not json', '']) {
+        const result = run(['--hook'], input);
+        assert.equal(result.status, 0);
+        assert.match(result.stderr, /ai-bootstrap rules hook/);
+        assert.equal(result.stdout, '');
+      }
+    });
+
+    it('never blocks the edit when the rule index is missing', () => {
+      fs.rmSync(path.join(root, '.ai-bootstrap', 'rules.json'));
+      const result = run(['--hook'], event(newSession(), { file_path: 'a.py' }));
+      assert.equal(result.status, 0);
+      assert.match(result.stderr, /ai-bootstrap rules hook/);
+    });
+  });
+});
+
+describe('bundled language rules', () => {
+  let cwd;
+  const headings = (files) => {
+    const out = spawnSync(process.execPath, [path.join(cwd, '.ai-bootstrap', 'rules.mjs'), ...files], { cwd, encoding: 'utf8' }).stdout;
+    return [...out.matchAll(/^## (\w+)$/gm)].map((m) => m[1]);
+  };
+
+  beforeEach(() => {
+    cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-bootstrap-bundled-'));
+    install({ cwd, profiles: ['sdlc'], targets: ['agents-md'] });
+  });
+  afterEach(() => fs.rmSync(cwd, { recursive: true, force: true }));
+
+  const cases = [
+    ['my_code.py', ['Python']],
+    ['pkg/types.pyi', ['Python']],
+    ['pkg/mod.pyc', []],
+    ['a.js', ['JavaScript']],
+    ['lib/a.mjs', ['JavaScript']],
+    ['lib/a.cjs', ['JavaScript']],
+    ['ui/a.jsx', ['JavaScript']],
+    ['a.json', []],
+    ['src/a.ts', ['TypeScript']],
+    ['src/a.mts', ['TypeScript']],
+    ['README.md', []],
+  ];
+  for (const [file, expected] of cases) {
+    it(`${file} -> ${expected.length ? expected.join(', ') : 'no rules'}`, () => assert.deepEqual(headings([file]), expected));
+  }
+
+  it('combines the rules of mixed files in one call', () => {
+    assert.deepEqual(headings(['a.py', 'b.ts', 'c.md']).sort(), ['Python', 'TypeScript']);
+  });
+});
