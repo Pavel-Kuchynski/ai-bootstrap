@@ -16,6 +16,15 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
 - Do not change other artifacts.
 - Do not switch branches or change git state: no `checkout`, `switch`, `reset`, `stash`, `commit`. If the working copy is not on the ticket branch, stop and report it instead of fixing it yourself.
 
+## Project rules for the files under review
+
+Rules that depend on the file type (Python, JavaScript, TypeScript, ...) are looked up by file path with a script. They are mandatory: a violation of an applicable rule is a review comment, and you may not skip the rules.
+
+- After you list the changed files (`git diff --name-only <base>...HEAD` plus uncommitted ones), run `node .ai-bootstrap/rules.mjs <file> [<file>...]` with all of them, including test files. Read the whole output before you review the code.
+- If the output says "No file-specific rules apply", continue. If the script is missing (`.ai-bootstrap/rules.mjs` not found) or fails, stop and report it instead of reviewing without the rules.
+- Check every change against the rules that apply to its file. Cite the rule name in the comment (for example "violates rule `python`: bare except"). Severity follows the impact of the violation, not the fact that it is a rule.
+- Do not invent rules: a comment may cite only a rule the script printed.
+
 1. Read `plan.md` to understand the goal of the changes. Look at all the changes: `git diff <base>...HEAD` and the uncommitted ones (`git diff`, `git status`). Read enough of the surrounding code to understand each change.
 2. If a previous report was provided, first check each of its comments: fixed, not fixed, or rejected by the developer.
 3. Look for problems you can point to in the code:

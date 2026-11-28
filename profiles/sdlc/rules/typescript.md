@@ -1,6 +1,8 @@
 ---
 description: TypeScript conventions for backend code
-globs: ["**/*.ts", "**/*.mts"]
+paths:
+  - "**/*.ts"
+  - "**/*.mts"
 ---
 
 ## TypeScript

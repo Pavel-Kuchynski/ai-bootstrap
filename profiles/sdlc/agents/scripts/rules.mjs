@@ -2,7 +2,7 @@
 // Installed by ai-bootstrap. Picks the file-specific rules that apply to the files an agent edits.
 //
 //   node .ai-bootstrap/rules.mjs <file...>   print the rules that apply to these files
-//   node .ai-bootstrap/rules.mjs --list      list file-specific rules and their globs
+//   node .ai-bootstrap/rules.mjs --list      list file-specific rules and their paths
 //   node .ai-bootstrap/rules.mjs --hook      Claude Code PreToolUse hook (reads the hook JSON from stdin)
 //
 // Rules are read from rules.json next to this file. Do not edit either file by hand:
@@ -26,7 +26,7 @@ export function matchRules(files, rules, cwd = process.cwd()) {
     .map((f) => path.relative(ROOT, path.resolve(cwd, f)).split(path.sep).join('/'))
     .filter((rel) => rel && !rel.startsWith('../') && !path.isAbsolute(rel));
   return rules.filter((rule) =>
-    rule.globs.some((glob) => {
+    rule.paths.some((glob) => {
       const re = globToRegExp(glob);
       return relative.some((rel) => re.test(rel) || (!glob.includes('/') && re.test(path.posix.basename(rel))));
     }),
@@ -94,7 +94,7 @@ function hook(stdin) {
 function cli(args) {
   const rules = loadRules();
   if (args[0] === '--list') {
-    for (const r of rules) console.log(`${r.name}: ${r.globs.join(', ')}${r.description ? ` — ${r.description}` : ''}`);
+    for (const r of rules) console.log(`${r.name}: ${r.paths.join(', ')}${r.description ? ` — ${r.description}` : ''}`);
     return 0;
   }
   if (!args.length || args[0].startsWith('-')) {
