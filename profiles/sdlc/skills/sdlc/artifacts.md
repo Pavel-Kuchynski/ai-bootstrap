@@ -32,7 +32,7 @@ All artifacts of a ticket live in `.sdlc/<TICKET>/`, where `<TICKET>` is the Git
 
 ## Side findings
 
-Anything the executor notices outside the scope of their task (vulnerabilities in dependencies, outdated mentions in docs and skills, unused dependencies, unclosed gaps in checks) is recorded in the "Side findings" section of their own artifact: `code.md` (section "Risks and questions"), the task's "Result", `preflight.md`, `final-report-N.md`. The orchestrator collects them all into a summary before stage 9 and in the final message. A finding that did not make it into the summary will not be seen by the developer. For each finding the developer decides: fix it in the ticket, open a separate issue, or reject it.
+Anything the executor notices outside the scope of their task (vulnerabilities in dependencies, outdated mentions in docs and skills, unused dependencies, unclosed gaps in checks) is recorded in the "Side findings" section of their own artifact: `code.md` (section "Risks and questions"), the task's "Result", `preflight.md`, `final-report-N.md`. The orchestrator collects them all into a summary before stage 9 and in the final message. A finding that did not make it into the summary will not be seen by the developer. For each finding the developer decides: fix it in the ticket, open a separate issue, or reject it. Record the decision at once as a dated row in the "Process notes" of `plan.md`: `finding | decision (fix here / issue / reject) | issue #`.
 
 ## Public repository
 
