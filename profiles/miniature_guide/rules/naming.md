@@ -1,7 +1,7 @@
 ---
 description: Project-specific naming conventions for the miniature-ai-guide backend (general rules live in the sdlc profile, rules/python-naming.md).
 paths:
-  - "miniature-ai-guide/backend/**"
+  - "**/backend/**"
 ---
 
 # Naming: miniature-ai-guide

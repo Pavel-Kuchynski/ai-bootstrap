@@ -1,7 +1,7 @@
 ---
 description: Project-specific review checks for the miniature-ai-guide backend (general Python review checks live in the sdlc profile, rules/python-code-review.md).
 paths:
-  - "miniature-ai-guide/backend/**"
+  - "**/backend/**"
 ---
 
 # Code review: miniature-ai-guide

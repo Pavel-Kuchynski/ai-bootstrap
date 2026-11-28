@@ -320,3 +320,30 @@ describe('bundled language rules', () => {
     assert.deepEqual(headings(['a.py', 'b.ts', 'c.md']).sort(), ['Python', 'TypeScript']);
   });
 });
+
+describe('bundled miniature_guide rules', () => {
+  const PROJECT_RULES = ['aws', 'code-review', 'error-handling', 'logging', 'naming', 'repository-conventions', 'sqs-lambda'];
+  let rules;
+
+  beforeEach(() => {
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-bootstrap-guide-'));
+    try {
+      install({ cwd, profiles: ['miniature_guide'], targets: ['agents-md'] });
+      rules = JSON.parse(fs.readFileSync(path.join(cwd, '.ai-bootstrap', 'rules.json'), 'utf8'));
+    } finally {
+      fs.rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  for (const file of ['backend/paint/handler.py', 'miniature-ai-guide/backend/paint/handler.py']) {
+    it(`${file} gets every project rule and the sdlc Python rules`, () => {
+      const matched = names(matchRules([file], rules, SCRIPT_ROOT));
+      for (const name of [...PROJECT_RULES, 'python']) assert.ok(matched.includes(name), `${name} should match ${file}`);
+    });
+  }
+
+  it('project rules do not apply outside backend', () => {
+    const matched = names(matchRules(['frontend/src/a.py'], rules, SCRIPT_ROOT));
+    for (const name of PROJECT_RULES) assert.ok(!matched.includes(name), `${name} should not match`);
+  });
+});

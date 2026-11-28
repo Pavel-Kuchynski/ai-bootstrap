@@ -1,7 +1,7 @@
 ---
 description: Project-specific conventions for SQS-triggered Lambdas in the miniature-ai-guide backend (general rules live in the sdlc profile, rules/python-lambda-sqs.md).
 paths:
-  - "miniature-ai-guide/backend/**"
+  - "**/backend/**"
 ---
 
 # SQS-triggered Lambdas: miniature-ai-guide
