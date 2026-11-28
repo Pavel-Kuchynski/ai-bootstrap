@@ -3,7 +3,9 @@
   "name": "sdlc",
   "description": "SDLC pipeline from a GitHub issue to a pull request: discovery, plan, tasks, TDD implementation, preflight, review, ship, plus language rules picked by file path",
   "version": "0.1.0",
-  "extends": ["developer"],
+  "extends": [
+    "developer"
+  ],
   "agents": [
     "agents/sdlc-explorer.md",
     "agents/sdlc-implementer.md",
@@ -23,5 +25,17 @@
     "skills/sdlc-ship",
     "skills/sdlc-postdeploy"
   ],
-  "rules": ["rules/typescript.md", "rules/python.md", "rules/javascript.md"]
+  "rules": [
+    "rules/typescript.md",
+    "rules/python.md",
+    "rules/javascript.md",
+    "rules/python-aws.md",
+    "rules/python-naming.md",
+    "rules/python-logging.md",
+    "rules/python-lambda-errors.md",
+    "rules/python-lambda-sqs.md",
+    "rules/python-testing.md",
+    "rules/python-lambda-testing.md",
+    "rules/python-code-review.md"
+  ]
 }
