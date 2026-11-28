@@ -272,4 +272,58 @@ describe('sdlc agents and rules', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  describe('warnings about rules that cannot match', () => {
+    let dir;
+    const profile = (glob) => {
+      fs.mkdirSync(path.join(dir, 'p/rules'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'p/manifest.json'), JSON.stringify({ name: 'p', description: 'x', rules: ['rules/r.md'] }));
+      fs.writeFileSync(path.join(dir, 'p/rules/r.md'), `---\npaths:\n  - "${glob}"\n---\nbody\n`);
+    };
+    const warningsFor = (glob, { dryRun = false } = {}) => {
+      profile(glob);
+      return install({ cwd, profiles: ['p'], targets: ['agents-md'], profilesDir: dir, dryRun }).warnings;
+    };
+
+    beforeEach(() => {
+      dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-bootstrap-profiles-'));
+    });
+    afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+    it('warns when the glob starts with a folder that does not exist', () => {
+      const warnings = warningsFor('miniature-ai-guide/backend/**');
+      assert.equal(warnings.length, 1);
+      assert.equal(
+        warnings[0],
+        'rule "r": path "miniature-ai-guide/backend/**" starts with the folder "miniature-ai-guide/backend", which does not exist in this repository, so the rule will not apply',
+      );
+    });
+
+    it('also warns on a dry run', () => {
+      assert.equal(warningsFor('nope/**', { dryRun: true }).length, 1);
+    });
+
+    it('does not warn when the folder exists', () => {
+      fs.mkdirSync(path.join(cwd, 'backend'));
+      assert.deepEqual(warningsFor('backend/**'), []);
+    });
+
+    it('does not warn for globs that start with a wildcard', () => {
+      for (const glob of ['**/backend/**', '**/*.py', '*.js', '{src,lib}/*.js']) assert.deepEqual(warningsFor(glob), [], glob);
+    });
+
+    it('checks a literal file path by its folder only', () => {
+      fs.mkdirSync(path.join(cwd, 'docs'));
+      assert.deepEqual(warningsFor('docs/guide.md'), []);
+      assert.equal(warningsFor('missing/guide.md').length, 1);
+    });
+
+    it('ignores a leading ./', () => {
+      assert.equal(warningsFor('./nope/**').length, 1);
+    });
+
+    it('does not warn for the bundled profiles in an empty repository', () => {
+      assert.deepEqual(install({ cwd, profiles: ['sdlc'], targets: ['agents-md'] }).warnings, []);
+    });
+  });
 });

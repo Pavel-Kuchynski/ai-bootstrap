@@ -3,10 +3,12 @@
 //
 //   node .ai-bootstrap/rules.mjs <file...>   print the rules that apply to these files
 //   node .ai-bootstrap/rules.mjs --list      list file-specific rules and their paths
+//   node .ai-bootstrap/rules.mjs --check     list rules that match no tracked file of this repository
 //   node .ai-bootstrap/rules.mjs --hook      Claude Code PreToolUse hook (reads the hook JSON from stdin)
 //
 // Rules are read from rules.json next to this file. Do not edit either file by hand:
 // change the rule in the ai-bootstrap profile and run `npx @pavel-kuchynski/ai-bootstrap sync`.
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -91,14 +93,32 @@ function hook(stdin) {
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: render(fresh, files.map((f) => path.relative(ROOT, path.resolve(cwd, f)).split(path.sep).join('/'))) } }));
 }
 
+// Information only: a rule for a language the repository does not use is expected to match nothing.
+function check(rules) {
+  const listed = spawnSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: ROOT, encoding: 'utf8' });
+  if (listed.status !== 0) {
+    console.error('rules.mjs --check needs a git repository: git ls-files failed');
+    return 1;
+  }
+  const files = listed.stdout.split('\0').filter(Boolean);
+  const unmatched = rules.filter((rule) => !matchRules(files.map((f) => path.join(ROOT, f)), [rule], ROOT).length);
+  console.log(`${rules.length - unmatched.length} of ${rules.length} rules match at least one file of this repository (${files.length} files checked).`);
+  if (unmatched.length) {
+    console.log('No file in this repository matches:');
+    for (const r of unmatched) console.log(`  ${r.name}: ${r.paths.join(', ')}`);
+  }
+  return 0;
+}
+
 function cli(args) {
   const rules = loadRules();
   if (args[0] === '--list') {
     for (const r of rules) console.log(`${r.name}: ${r.paths.join(', ')}${r.description ? ` — ${r.description}` : ''}`);
     return 0;
   }
+  if (args[0] === '--check') return check(rules);
   if (!args.length || args[0].startsWith('-')) {
-    console.error('usage: node .ai-bootstrap/rules.mjs <file...> | --list | --hook');
+    console.error('usage: node .ai-bootstrap/rules.mjs <file...> | --list | --check | --hook');
     return 1;
   }
   const matched = matchRules(args, rules);

@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PACKAGE_ROOT, PROFILES_DIR, collectItems, resolveProfiles } from './catalog.js';
-import { TARGETS, TARGET_NAMES } from './targets.js';
+import { TARGETS, TARGET_NAMES, pathsOf } from './targets.js';
 
 export const LOCK_FILE = '.ai-bootstrap.lock.json';
 const BEGIN = '<!-- ai-bootstrap:begin -->';
@@ -37,7 +37,7 @@ export function plan({ profiles, targets, profilesDir = PROFILES_DIR }) {
     }
     outputs.set(key, output);
   }
-  return { manifests, warnings, outputs: [...outputs.values()] };
+  return { manifests, warnings, rules: items.rules, outputs: [...outputs.values()] };
 }
 
 export function install({ cwd, profiles, targets, profilesDir = PROFILES_DIR, ...options }) {
@@ -78,7 +78,8 @@ export function drift(cwd) {
 }
 
 function apply({ cwd, lock, profiles, targets, force = false, dryRun = false, profilesDir = PROFILES_DIR }) {
-  const { outputs, warnings } = profiles.length ? plan({ profiles, targets, profilesDir }) : { outputs: [], warnings: [] };
+  const { outputs, warnings: planWarnings, rules } = profiles.length ? plan({ profiles, targets, profilesDir }) : { outputs: [], warnings: [], rules: [] };
+  const warnings = [...planWarnings, ...deadPathWarnings(rules, cwd)];
   const changes = [];
   const conflicts = [];
 
@@ -150,6 +151,20 @@ function apply({ cwd, lock, profiles, targets, force = false, dryRun = false, pr
     writeLock(cwd, { profiles, targets, files, blocks: [...blocks.keys()], hooks: [...hooks.keys()] });
   }
   return { profiles, targets, changes, warnings };
+}
+
+// A glob that starts with a literal folder missing from the repository can never match.
+// Globs that start with a wildcard have no such folder and are never reported.
+function deadPathWarnings(rules, cwd) {
+  return rules.flatMap((rule) =>
+    (pathsOf(rule) ?? []).flatMap((glob) => {
+      const segments = glob.replace(/^\.\//, '').split('/');
+      const wild = segments.findIndex((s) => /[*?{]/.test(s));
+      const folders = segments.slice(0, wild === -1 ? -1 : wild);
+      if (!folders.length || fs.existsSync(path.join(cwd, ...folders))) return [];
+      return [`rule "${rule.name}": path "${glob}" starts with the folder "${folders.join('/')}", which does not exist in this repository, so the rule will not apply`];
+    }),
+  );
 }
 
 // Our hooks are recognised by their command pointing into .ai-bootstrap/; everything else
