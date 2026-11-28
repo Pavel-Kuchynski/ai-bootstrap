@@ -1,6 +1,6 @@
 ---
 name: sdlc-implementer
-description: Executes a single SDLC subtask using TDD: a failing test first, then the code. Used at the sdlc-implement stage.
+description: Executes a single SDLC subtask using TDD a failing test first, then the code. Used at the sdlc-implement stage.
 tools: Read, Grep, Glob, Edit, Write, Bash
 model: sonnet
 ---
