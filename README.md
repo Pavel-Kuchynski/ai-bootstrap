@@ -112,7 +112,7 @@ paths:
 ---
 ```
 
-The `sdlc` profile ships such rules for TypeScript, JavaScript and Python, including Python rules for AWS Lambda code (AWS, logging, naming, error handling, SQS, testing, review). The old `globs` field is rejected with an error: rename it to `paths`.
+The `sdlc` profile ships such rules for TypeScript, JavaScript (including async code that updates the UI), frontend DOM code, CSS and Python, including Python rules for AWS Lambda code (AWS, logging, naming, error handling, SQS, testing, review). The old `globs` field is rejected with an error: rename it to `paths`.
 
 For such rules, `.ai-bootstrap/rules.mjs` and the index `.ai-bootstrap/rules.json` are installed into the repository:
 
