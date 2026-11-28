@@ -30,6 +30,9 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
    ## Comments
    <author, date: text, one entry per comment; "none" if there are no comments>
 
+   ## Attachments
+   <one entry per image in the body and comments: the URL and one line on what it shows, or "not viewed"; "none" if there are no images>
+
    ## Requirements
    - <requirements extracted from the text in your own words, one per line>
 
@@ -38,6 +41,7 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
    ```
 
    Do not edit the "Issue text" section: it is the source. Write interpretation only in "Requirements" and "Ambiguities".
+   Images: look for image links in the body and comments (`![...](url)`, `user-attachments`). Try to download each into `.sdlc/<TICKET>/tmp/` and open it. Links in a private repository may need authentication; if an image cannot be fetched or opened, write "not viewed" and add it to "Ambiguities" so the plan discussion asks the developer. Never record layout or colours from an image you have not seen.
 3. Move the ticket into work:
    - assign yourself: `gh issue edit <TICKET> --add-assignee @me`;
    - add a label: `gh issue edit <TICKET> --add-label in-progress`. If the label does not exist in the repository, create it: `gh label create in-progress`.

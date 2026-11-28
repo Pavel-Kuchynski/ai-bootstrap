@@ -16,7 +16,7 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
 - Do not change other artifacts.
 - Do not switch branches or change git state: no `checkout`, `switch`, `reset`, `stash`, `commit`. If the working copy is not on the ticket branch, stop and report it instead of fixing it yourself.
 
-1. Read the `discovery/issue.md` you were given. Note down the key entities for yourself: terms, endpoints, commands, error messages.
+1. Read the `discovery/issue.md` you were given. If it has an "Attachments" section, use what it says an image shows as evidence and cite it; where it says "not viewed", keep the related fact as an "assumption". Note down the key entities for yourself: terms, endpoints, commands, error messages.
 2. Study the project structure: README, build manifests, entry points, how the tests are organized and how to run them.
 3. Find the code related to the ticket: search by keywords, then follow the call chain in both directions. Look at `git log` for the files you find to understand recent changes.
 4. **Baseline state.** Before drawing any conclusions, run the project's tests and linter on the current branch and record the exact commands and the outcome. Record `git config core.autocrlf` and the `eol` rules from `.gitattributes`: on Windows, line endings change the results of formatters and `git status` (see the "Environment" section in `artifacts.md`). If the result depends on line endings, repeat the run on an LF copy and record both numbers. If something fails or is not configured (no linter config, red tests), that is a defect of the baseline state: flag it separately so that the plan does not promise a "green linter" where it did not work even before the ticket.
