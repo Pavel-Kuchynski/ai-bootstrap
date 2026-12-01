@@ -13,7 +13,7 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
 - Creates: `.sdlc/<TICKET>/plan.md`.
 - Do not change other artifacts.
 
-1. Read `discovery/issue.md` and `discovery/code.md`. Re-check in the code the places the plan relies on.
+1. Read `discovery/issue.md` and `discovery/code.md`. Re-check in the code the places the plan relies on: read those lines, not whole files the explorer already read.
 2. Write `.sdlc/<TICKET>/plan.md`:
 
    ```markdown
@@ -37,6 +37,8 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
    1. `path/file.ext` - what we change.
    2. ...
 
+   Docs impact: the docs from "Docs and conventions" in `code.md` that change with the code (`path` - which sentence), or "none" and the search that showed it.
+
    ## Tests
    Which tests we add or change and what they verify.
 
@@ -55,7 +57,7 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
    ```
 
 3. Every requirement from `issue.md` must end up in "Acceptance criteria" or in "Out of scope". A requirement that landed nowhere is a gap in the plan.
-4. The criteria must be achievable from the baseline state. Check the "Baseline state" section in `code.md`: do not promise "the linter is green" if it did not work before the ticket. Either include such a setup in the plan as a separate task, or move it to "Out of scope" with the developer's agreement.
+4. Every acceptance criterion must follow from the "Changes" list: if no change makes a criterion true (a constant that must be "used" in a file no change touches), fix the criterion or the changes. The criteria must also be achievable from the baseline state. Check the "Baseline state" section in `code.md`: do not promise "the linter is green" if it did not work before the ticket. Either include such a setup in the plan as a separate task, or move it to "Out of scope" with the developer's agreement.
 5. If closing the ticket requires actions outside the code (cloud setup, rollout, migration, a required check in a ruleset), record them as a separate item in "Changes" as manual developer steps and add a "post-deploy" criterion. Then the ticket will not count as done until they are done. The same applies when the goal is a visible result (layout, colour, copy, animation, timing): add a "post-deploy" criterion `looks right in a browser: <what to look at>`, because tests do not show it. After approval, the orchestrator will offer to open a separate issue for each such step.
 6. **Verify assumptions with a command, not by reasoning.** Every statement in "Solution" and "Risks" about how the environment will behave (the effect of a config option, line endings, the Node version, a ruleset, how many files formatting will touch) must be confirmed with a command before the plan is shown, and the command and its result recorded next to it. Take the expected numbers that go into the tasks from that run. If it cannot be verified, mark the statement "assumption".
 7. **Async and lifecycle risks.** If the ticket shows or changes state from asynchronous work (a network call, a timer, a WebSocket, a queue), answer in "Risks": what happens when the context the call started in is gone before it finishes (the user left, reset the form, started another operation)? Which resources does the flow open (sockets, timers, subscriptions, listeners, temp files), and is each one released on every exit path, including the early "stale" one? If nothing happens and nothing is opened, say so in one line.

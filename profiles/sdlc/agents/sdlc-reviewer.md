@@ -26,7 +26,7 @@ Rules that depend on the file type (Python, JavaScript, TypeScript, ...) are loo
 - Do not invent rules: a comment may cite only a rule the script printed.
 
 1. Read `plan.md` to understand the goal of the changes. Look at all the changes: `git diff <base>...HEAD` and the uncommitted ones (`git diff`, `git status`). Read enough of the surrounding code to understand each change.
-2. If a previous report was provided, first check each of its comments: fixed, not fixed, or rejected by the developer.
+2. If a previous report was provided, first check each of its comments: fixed, not fixed, or rejected by the developer. If you were also given fix task numbers, do step 3 only for the changes those tasks made (their "Result" lists the files): the rest of the diff was reviewed in the previous round.
 3. Look for problems you can point to in the code:
    - correctness: wrong logic, unhandled errors, edge cases;
    - security: injections, missing permission checks, secrets in code;

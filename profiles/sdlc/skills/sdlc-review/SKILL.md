@@ -16,7 +16,7 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
 
 1. Make sure `verification/preflight.md` has `status: passed`.
 2. Determine the report number N: one more than the latest `final-report-*.md` (the first is `final-report-1.md`).
-3. Hand the review to the `sdlc-reviewer` subagent: pass the path to the ticket folder, the number N, and the path to the previous report if there is one (briefing rules: point 7 of the `sdlc` skill). Repeat reviews are also done by the subagent. If subagents are unavailable, follow its instructions yourself, but in a separate pass, not mixed with development, and tell the developer.
+3. Hand the review to the `sdlc-reviewer` subagent: pass the path to the ticket folder, the number N, and the path to the previous report if there is one (briefing rules: point 7 of the `sdlc` skill). Repeat reviews are also done by the subagent. On a repeat review, also pass the numbers of the fix tasks: the reviewer checks the previous comments and reviews only the changes those tasks made. If subagents are unavailable, follow its instructions yourself, but in a separate pass, not mixed with development, and tell the developer.
 4. Read `verification/final-report-N.md`.
    - `status: passed`: the review is passed, move on to `sdlc-ship`.
    - `status: changes-requested`: show the remarks to the developer. Mark remarks the developer disagrees with in the report as "rejected: <reason>". For the rest, create fix tasks (`sdlc-implement`), complete them, go through `sdlc-preflight`, and repeat this stage: the result is `final-report-<N+1>.md`.
