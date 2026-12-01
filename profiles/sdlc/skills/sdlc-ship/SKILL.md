@@ -20,7 +20,9 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
 5. Write the commit message with the `commit-message` skill (it follows the repository's history style). At the end of the body:
    - `Closes #<TICKET>` if the plan has no "post-deploy" criteria;
    - `Refs #<TICKET>` if it does: the issue will be closed after stage 10 (`sdlc-postdeploy`), not on merge.
+
+   `Refs` only mentions the issue: GitHub does not show the PR in the issue's "Development" sidebar. A link added by hand in that sidebar closes the issue on merge, the same as `Closes`. So with `Refs`, say in the step 3 summary that the PR will be mentioned but not linked, and ask: keep `Refs` (mention and PR comment only), or use `Closes` and reopen the issue after merge until stage 10 passes.
 6. Push the branch: `git push -u origin <branch>`.
-7. Open the PR with the `pull-request` skill. In the "Why" section link the issue; in "How to test" give the commands from `preflight.md`. If manual developer steps or "post-deploy" criteria remain, list them in the PR without infrastructure identifiers and say that the ticket will be closed after verification.
+7. Open the PR with the `pull-request` skill. In the "Why" section reference the issue with the same keyword as the commit (`Closes #<TICKET>` or `Refs #<TICKET>`); in "How to test" give the commands from `preflight.md`. If manual developer steps or "post-deploy" criteria remain, list them in the PR without infrastructure identifiers and say that the ticket will be closed after verification.
 8. Return the PR link and leave a comment with it on the issue: `gh issue comment <TICKET> --body "PR: <url>"`. If post-rollout steps remain, remind the developer and suggest running `sdlc-postdeploy` once the changes are rolled out.
 9. Open the issues agreed on in step 3 and in stage 4 (manual steps) if they have not been opened yet: `gh issue create`, with a link to the ticket in the text and no infrastructure identifiers. Add the links to the new issues to the ticket comment.
