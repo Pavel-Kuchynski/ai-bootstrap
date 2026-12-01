@@ -249,6 +249,19 @@ describe('sdlc agents and rules', () => {
     assert.match(verifier, /"Rules applied"/);
   });
 
+  it('plans docs with the code and passes convention files to subagents', () => {
+    const read = (rel) => fs.readFileSync(path.join(profiles, 'sdlc', rel), 'utf8');
+    assert.match(read('agents/sdlc-explorer.md'), /## Docs and conventions/);
+    assert.match(read('skills/sdlc-plan/SKILL.md'), /Docs impact/);
+    assert.match(read('skills/sdlc-tasks/SKILL.md'), /"Docs impact" item/);
+    assert.match(read('skills/sdlc-implement/SKILL.md'), /convention files from "Docs and conventions"/);
+  });
+
+  it('ship explains that Refs leaves the PR unlinked', () => {
+    const ship = fs.readFileSync(path.join(profiles, 'sdlc', 'skills', 'sdlc-ship', 'SKILL.md'), 'utf8');
+    assert.match(ship, /`Refs` only mentions the issue/);
+  });
+
   it('installs the rules script with the sdlc profile for every target', () => {
     install({ cwd, profiles: ['sdlc'], targets: TARGET_NAMES });
     assert.ok(exists('.ai-bootstrap/rules.mjs'));

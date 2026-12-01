@@ -45,5 +45,5 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
 3. Move the ticket into work:
    - assign yourself: `gh issue edit <TICKET> --add-assignee @me`;
    - add a label: `gh issue edit <TICKET> --add-label in-progress`. If the label does not exist in the repository, create it: `gh label create in-progress`.
-   - If the repository uses GitHub Projects with its own status field, do not change it yourself; tell the user instead (Projects support is the next iteration).
+   - GitHub Projects: run `gh issue view <TICKET> --json projectItems`. If the issue is in a project with its own status field, do not change it yourself; name the project and its current status in your stage report and say that the developer moves it (Projects support is the next iteration). An empty list can also mean the token lacks the `read:project` scope (`gh` prints a scope error, or the issue timeline shows project events): say so and suggest `gh auth refresh -s read:project`.
 4. Create a branch from the up-to-date main branch: `<type>/<TICKET>-<short-slug>`, for example `feat/42-export-csv`. If a branch with the ticket number already exists, switch to it. Before switching, check `git status`: uncommitted changes must not be lost. After switching, make sure `git branch --show-current` shows the ticket branch.

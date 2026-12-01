@@ -29,6 +29,7 @@ All artifacts of a ticket live in `.sdlc/<TICKET>/`, where `<TICKET>` is the Git
   - check against the same state as CI: `git -c core.autocrlf=false worktree add <tmp> HEAD` (without `-c`, `git archive` and `worktree` produce CRLF again when `autocrlf=true`), run in `<tmp>`, then `git worktree remove <tmp>`.
   For a project that uses Prettier, first try the local check with `--end-of-line auto`: it ignores line endings, so it is green on a CRLF working copy where the plain check is red. CI's plain `format:check` stays the real gate, so use the LF worktree only when a result is in doubt.
   Take the "how many files are red" numbers in the plan and tasks from a run on the LF copy. If the noise gets in the way, a `.gitattributes` with `eol=lf` is a separate decision for the developer; it is not made silently.
+- **Pre-existing changes.** `code.md` records `git status --short` from before the ticket ("Baseline state"). Subagents treat the files listed there as pre-existing: they do not count them as extra changes and do not name them in reports; one line "N pre-existing changes, untouched" is enough. A file from that list that the ticket did change is reported as usual.
 - **Paths in temporary files.** On Windows, `/tmp` in Bash and in Python or Node are different folders. For temporary files use a path inside the repository that is ignored (for example `.sdlc/<TICKET>/tmp/`) or an absolute Windows path.
 
 ## Side findings
