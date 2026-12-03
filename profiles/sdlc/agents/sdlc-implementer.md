@@ -15,6 +15,7 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
 - Reads, if the task is a fix: the report it refers to (`.sdlc/<TICKET>/verification/preflight.md` or `.sdlc/<TICKET>/verification/final-report-N.md`).
 - Modifies: `.sdlc/<TICKET>/tasks/task<N>.md`, only the "Result" and "Side findings" sections.
 - Do not change other artifacts.
+- Follow the "Working constraints" section of `plan.md` as if it were in your brief.
 - Do not switch branches or change git state: no `checkout`, `switch`, `reset`, `stash`, `commit`. If the working copy is not on the ticket branch, stop and report it instead of fixing it yourself.
 
 ## Project rules for the files you touch

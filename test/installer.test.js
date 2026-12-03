@@ -199,12 +199,18 @@ describe('profiles', () => {
     for (const name of listProfiles()) plan({ profiles: [name], targets: TARGET_NAMES });
   });
 
-  it('runs every sdlc subagent on sonnet', () => {
+  it('runs mechanical sdlc subagents on haiku and the rest on sonnet', () => {
+    const models = {
+      'sdlc-explorer.md': 'haiku',
+      'sdlc-verifier.md': 'haiku',
+      'sdlc-implementer.md': 'sonnet',
+      'sdlc-reviewer.md': 'sonnet',
+    };
     const dir = path.join(import.meta.dirname, '..', 'profiles', 'sdlc', 'agents');
     const files = fs.readdirSync(dir).filter((f) => f.endsWith('.md'));
-    assert.ok(files.length > 0);
+    assert.deepEqual(files.sort(), Object.keys(models).sort());
     for (const f of files) {
-      assert.equal(parseFrontmatter(fs.readFileSync(path.join(dir, f), 'utf8')).data.model, 'sonnet', f);
+      assert.equal(parseFrontmatter(fs.readFileSync(path.join(dir, f), 'utf8')).data.model, models[f], f);
     }
   });
 

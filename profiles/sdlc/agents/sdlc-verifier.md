@@ -15,6 +15,7 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
 - Creates: `.sdlc/<TICKET>/verification/preflight.md`.
 - Modifies: `.sdlc/<TICKET>/plan.md`, only the checkbox of each pre-deploy acceptance criterion (`[ ]` to `[x]` and back), never its text.
 - Do not change other artifacts.
+- Follow the "Working constraints" section of `plan.md` as if it were in your brief.
 - Do not switch branches or change git state: no `checkout`, `switch`, `reset`, `stash`, `commit`. If the working copy is not on the ticket branch, stop and report it instead of fixing it yourself.
 
 1. Read `plan.md` and all `tasks/task<N>.md` in the ticket folder you were given. If you were given fix task numbers (a repeat run), re-check only the criteria and "Done when" items those tasks touch, quote the other results from the previous `preflight.md` and mark them "carried over". Always run all tests and the linter again.
