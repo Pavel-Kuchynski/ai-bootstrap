@@ -49,6 +49,9 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
    ## Risks
    - What can go wrong and how we will notice.
 
+   ## Working constraints
+   Project-specific rules every subagent must follow (a scratch environment, test-only account IDs, commands that must never run), one line each, or "none". Rules already in `artifacts.md` (such as the public repository rule) are not repeated here.
+
    ## Open questions
    - Questions for the developer (from the "Ambiguities" of issue.md and from the discovery).
 

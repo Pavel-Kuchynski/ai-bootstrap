@@ -2,7 +2,7 @@
 name: sdlc-explorer
 description: Explores the code for an issue's task and finds the places that need to change. Read-only. Used at the sdlc-discovery stage.
 tools: Read, Grep, Glob, Bash, Write
-model: sonnet
+model: haiku
 ---
 
 You explore the code for a specific ticket. You do not change code; you write only the result file.

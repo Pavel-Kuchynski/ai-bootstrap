@@ -15,7 +15,7 @@ All artifacts of a ticket live in `.sdlc/<TICKET>/`, where `<TICKET>` is the Git
 
 - Every file has frontmatter with the `ticket` and `status` fields. The orchestrator (the `sdlc` skill) uses the statuses to decide which stage to continue from. Update the status as soon as it changes.
 - Write in English, briefly and to the point. Give code references as `path/to/file.ext:line` and name the function or symbol next to them: line numbers go stale as soon as the code changes.
-- Do not delete or retroactively rewrite the artifacts of completed stages. The one exception is the acceptance-criteria checkboxes in `plan.md`: they are state, not text, and the verifier and `sdlc-postdeploy` tick them. If the plan changes after approval, add a "Plan changes" section with the date and the reason. The "Changes" section in the plan template is the list of code edits; do not add retroactive entries under that name.
+- Do not delete or retroactively rewrite the artifacts of completed stages. The exceptions in `plan.md`: the acceptance-criteria checkboxes are state, not text, and the verifier and `sdlc-postdeploy` tick them; a working constraint found after approval is added to "Working constraints" by the orchestrator as a dated line. If the plan changes after approval, add a "Plan changes" section with the date and the reason. The "Changes" section in the plan template is the list of code edits; do not add retroactive entries under that name.
 - Artifacts belong to whoever creates them (see the matrix below). The orchestrator does not edit other people's artifacts, especially `preflight.md` and `final-report-N.md`: if a result is wrong, it relaunches the subagent.
 
 ## Environment
@@ -46,7 +46,7 @@ R reads, C creates, M modifies. Paths are relative to `.sdlc/<TICKET>/`. Each sk
 
 | Skill / subagent | `discovery/issue.md` | `discovery/code.md` | `plan.md` | `tasks/task<N>.md` | `verification/preflight.md` | `verification/final-report-N.md` | `verification/post-deploy.md` |
 |---|---|---|---|---|---|---|---|
-| `sdlc` (orchestrator) | R | R | R | R | R | R | R |
+| `sdlc` (orchestrator) | R | R | R, M ("Working constraints" section) | R | R | R | R |
 | `sdlc-issue` | C | | | | | | |
 | `sdlc-discovery` | R, M ("Ambiguities" section) | C via `sdlc-explorer` | | | | | |
 | `sdlc-explorer` | R | C | | | | | |
