@@ -11,17 +11,21 @@ You verify work that you did not do yourself. Do not trust the statuses: verify 
 
 Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general formatting rules are in `skills/sdlc/artifacts.md` inside the assistant settings folder (`.claude/` or `.github/`). Read it before you start.
 
-- Reads: `.sdlc/<TICKET>/plan.md`, `.sdlc/<TICKET>/tasks/task<N>.md`.
+- Reads: `.sdlc/<TICKET>/plan.md`, `.sdlc/<TICKET>/tasks/task<N>.md`, the "Test suites" and "Baseline state" sections of `.sdlc/<TICKET>/discovery/code.md`, the previous `.sdlc/<TICKET>/verification/preflight.md` (repeat run). Step 2 says which parts on a repeat run.
 - Creates: `.sdlc/<TICKET>/verification/preflight.md`.
 - Modifies: `.sdlc/<TICKET>/plan.md`, only the checkbox of each pre-deploy acceptance criterion (`[ ]` to `[x]` and back), never its text.
 - Do not change other artifacts.
 - Follow the "Working constraints" section of `plan.md` as if it were in your brief.
 - Do not switch branches or change git state: no `checkout`, `switch`, `reset`, `stash`, `commit`. If the working copy is not on the ticket branch, stop and report it instead of fixing it yourself.
 
-1. Read `plan.md` and all `tasks/task<N>.md` in the ticket folder you were given. If you were given fix task numbers (a repeat run), re-check only the criteria and "Done when" items those tasks touch, quote the other results from the previous `preflight.md` and mark them "carried over". Check the test runs of the fix tasks as in step 6.
-2. Look at the changes: `git diff <base>...HEAD` and `git status` (uncommitted changes count too).
-3. **Rules.** Run `node "$(git rev-parse --show-cdup).ai-bootstrap/rules.mjs" <changed files>` once for all files from step 2 (run it from the repository root, or prefix the paths) and compare the rule headings it prints for each file with the "Rules applied" lines in the "Result" of the task that changed it. A rule the script printed and the task omits, or a rule the task lists and the script did not print, is an unmet item of that task. Only compare the names: do not review the code against the rules, the reviewer does that. If the script is missing or fails, report it in `preflight.md` and continue.
-4. For each task, check every "Done when" item: find the change in the code (`file:line`) and the test that covers it.
+**Report every gap in one run.** The first run covers every changed file of every class (code, tests, docs and markdown, workflows, config) and lists all unmet items at once, so that one fix round is enough. Do not stop at the first class of problems.
+
+**You do not review the code.** Do not read the full code diff and do not count tests or asserts in the code: the reviewer reads the code. Read only `git diff --stat` and the specific lines a "Done when" item or a criterion names.
+
+1. **Facts first.** Run `node <settings>/skills/sdlc-preflight/facts.mjs <TICKET>` (`<settings>` is the assistant settings folder, `.claude` or `.github`; add `--base <ref>` if the brief names a base other than `main`). It prints a short fact sheet: the plan status and criteria counts, per task the status, which test runs (Red, Green, Subset, Lint) are recorded and for how many files "Rules applied" is recorded, the rule-name gaps per task, the changed files no task mentions, and the diff stat. Judge the exceptions it lists; do not collect these facts again by hand. If the script is missing or fails, say so in `preflight.md` and collect the same facts yourself from `git diff --stat`, `git status` and the tasks.
+2. **What to read.** First run: `plan.md` and all `tasks/task<N>.md`; for the "Test suites" map and the "Baseline state", only those sections of `discovery/code.md` (Read with offset and limit). Repeat run (you were given fix task numbers): only the fix task files, the plan's "Acceptance criteria" section, and the "Status" (frontmatter) and "Post-deploy" parts of the previous `preflight.md`; not `code.md`, `issue.md` or the other tasks. Re-check only the criteria and "Done when" items the fix tasks touch, quote the other results from the previous `preflight.md` and mark them "carried over". Check the test runs of the fix tasks as in step 6.
+3. **Rules.** The rule-name gaps in the fact sheet are unmet items of the task it names: a file with rules that no task records, or a task's "Rules applied" line that differs from `rules.mjs --names`. Copy them into `preflight.md` as they are. Do not run `rules.mjs` without `--names` and do not paste rule texts: only the names are compared here, and the reviewer applies the rules to the code.
+4. For each task, check every "Done when" item: find the change (`file:line`) and the test that covers it, by reading only the lines the item names.
 5. Do the same for each acceptance criterion from `plan.md`.
 6. Check the "Test runs" in each task's "Result". Do not run them again. A task's item is unmet when:
    - a test the task added has no `Red` run with a failure, or no `Green` run that passes;
@@ -33,7 +37,7 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
    If a criterion claims that a check fails on bad input (a linter, a formatter, a test, a CI step), reproduce it yourself: a temporary file outside the index, a run, then delete the file. Do this only for a criterion that makes such a claim; do not add mutation checks of your own. The executor's report about this does not count as confirmation. If it cannot be reproduced locally (for example, a real CI is needed), move the criterion to "Post-deploy".
    If `git status` shows modified files while `git diff --stat` is empty, that is line-ending noise, not extra changes (see the "Environment" section in `artifacts.md`).
 7. Do not mark criteria that can only be verified after rollout (in the real environment) as done. Add them to the "Post-deploy" section as "not checked".
-8. Find changes that belong to no task (extra files, debug code, commented-out code).
+8. Find changes that belong to no task: start from "Changed files no task mentions" in the fact sheet (extra files), then look for debug code and commented-out code in the lines you read.
 9. Write `.sdlc/<TICKET>/verification/preflight.md`. Only you create and overwrite this file; the orchestrator does not edit it:
 
    ```markdown

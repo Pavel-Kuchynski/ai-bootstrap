@@ -247,12 +247,20 @@ describe('sdlc agents and rules', () => {
     }
   });
 
-  it('implementer reports the rule names the script printed and the verifier compares them', () => {
+  it('implementer records the --names output and the verifier compares it through the fact sheet', () => {
     const implementer = fs.readFileSync(path.join(profiles, 'sdlc', 'agents', 'sdlc-implementer.md'), 'utf8');
-    assert.match(implementer, /exactly as the script printed them/);
+    assert.ok(implementer.includes('node "$(git rev-parse --show-cdup).ai-bootstrap/rules.mjs" --names <changed files>'));
+    assert.match(implementer, /Rules applied \(from rules\.mjs --names\):/);
     const verifier = fs.readFileSync(path.join(profiles, 'sdlc', 'agents', 'sdlc-verifier.md'), 'utf8');
-    assert.ok(verifier.includes('node "$(git rev-parse --show-cdup).ai-bootstrap/rules.mjs" <changed files>'));
+    assert.ok(verifier.includes('node <settings>/skills/sdlc-preflight/facts.mjs <TICKET>'));
     assert.match(verifier, /"Rules applied"/);
+    assert.match(verifier, /Do not run `rules\.mjs` without `--names`/);
+  });
+
+  it('installs the preflight fact sheet next to the preflight skill', () => {
+    install({ cwd, profiles: ['sdlc'], targets: ['claude', 'copilot'] });
+    assert.ok(exists('.claude/skills/sdlc-preflight/facts.mjs'));
+    assert.ok(exists('.github/skills/sdlc-preflight/facts.mjs'));
   });
 
   it('plans docs with the code and passes convention files to subagents', () => {

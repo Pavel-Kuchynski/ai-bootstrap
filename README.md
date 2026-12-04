@@ -118,6 +118,7 @@ For such rules, `.ai-bootstrap/rules.mjs` and the index `.ai-bootstrap/rules.jso
 
 ```bash
 node .ai-bootstrap/rules.mjs src/server.ts docs/api.md   # rules for these files
+node .ai-bootstrap/rules.mjs --names src/server.ts        # only the rule names, one line per file
 node .ai-bootstrap/rules.mjs --list                      # all rules with their files and globs
 node .ai-bootstrap/rules.mjs --check                     # rules that match no file of this repository
 ```
@@ -131,7 +132,7 @@ The examples assume the repository root as the current folder. The instructions 
 - **Claude Code.** A `PreToolUse` hook on `Edit|Write|MultiEdit|NotebookEdit` is added to `.claude/settings.json`. Before an edit, the hook takes the path from `tool_input.file_path` and passes the matching rules to the agent via `additionalContext`. Each rule is passed once per session. An error in the hook does not block the edit. The rest of `settings.json` is not changed: ai-bootstrap's own hook is found by the `.ai-bootstrap/` path in its command.
 - **CodeMie, Codex, etc. (AGENTS.md).** Per-file rules are not inserted into `AGENTS.md`. Instead, it contains an instruction to call the script before editing, plus a list of rules with their globs.
 - **Copilot** applies `applyTo` itself. The script is installed too, so agents that look rules up by file path can call it.
-- **SDLC agents.** `sdlc-implementer` and `sdlc-reviewer` must run the script for the files they create, change or review and follow its output. They stop and report if the script is missing.
+- **SDLC agents.** `sdlc-implementer` and `sdlc-reviewer` must run the script for the files they create, change or review and follow its output. They stop and report if the script is missing. The implementer records the `--names` output in the task's "Rules applied"; the verifier compares it with the script through the preflight fact sheet and never reads the rule texts.
 
 The glob is relative to the repository root: `**`, `*`, `?`, `{a,b}`. A glob without `/` is also matched against the file name in any folder, so `*.ts` works like `**/*.ts`. Node.js is required in the agent's environment.
 
@@ -154,7 +155,7 @@ A draft framework that takes a GitHub issue from reading the ticket to a pull re
 
 Work stops at stages 4 and 9 until the developer confirms. Stage 10 is needed when a ticket is closed only after a rollout or manual actions (cloud setup): until then the commit contains `Refs #N`, and `Closes #N` is used if there are no such criteria. The structure of `.sdlc/` and the general rules for formatting artifacts are described in `skills/sdlc/artifacts.md`. The profile's `rules/` folder holds the language rules (TypeScript, JavaScript, Python) that the implementer and the reviewer must follow. An authenticated `gh` is required.
 
-The explorer and the verifier run on `haiku`, the implementer and the reviewer on `sonnet` (the `model` field in their frontmatter). This field is not carried over to Copilot. Discovery checks the baseline state (tests and linter) and, where it is safe, external configuration in read-only mode. The implementer runs only the test suites that cover its changes and records each run in the task; the verifier checks those records instead of running the tests again, and CI runs the full suite on the PR. Preflight and review are always run by subagents, not by the orchestrator. The `.sdlc/` folder must be kept in git's ignore list: the orchestrator checks this before starting work.
+The explorer and the verifier run on `haiku`, the implementer and the reviewer on `sonnet` (the `model` field in their frontmatter). This field is not carried over to Copilot. Discovery checks the baseline state (tests and linter) and, where it is safe, external configuration in read-only mode. The implementer runs only the test suites that cover its changes and records each run in the task; the verifier checks those records instead of running the tests again, and CI runs the full suite on the PR. The verifier starts from a fact sheet, `skills/sdlc-preflight/facts.mjs <TICKET>`: plan and criteria counts, the recorded test runs per task, rule-name gaps and changed files no task mentions. It judges only those exceptions, reports all gaps in one run, and on a repeat run reads only the fix tasks. Preflight and review are always run by subagents, not by the orchestrator. The `.sdlc/` folder must be kept in git's ignore list: the orchestrator checks this before starting work.
 
 Every artifact keeps a "Side findings" section, and before the commit the orchestrator shows the developer a summary of them. Manual steps from the plan are immediately opened as separate issues. The plan's assumptions about the environment are verified with a command before approval, and `artifacts.md` describes how to tell line-ending noise (`core.autocrlf`) from real edits on Windows. Small tickets are not split into many tasks.
 
@@ -173,7 +174,7 @@ profiles/
     manifest.json        # profile manifest
     agents/<name>.md     # subagents (frontmatter: name, description, tools, model)
     agents/scripts/      # scripts for agents; sdlc/agents/scripts/rules.mjs (rule lookup by file path) is copied into the target repository
-    skills/<name>/SKILL.md (+ any auxiliary skill files)
+    skills/<name>/SKILL.md (+ any auxiliary skill files, e.g. sdlc-preflight/facts.mjs, the verifier's fact sheet)
     rules/<name>.md      # rules (frontmatter: description, paths — optional list of globs)
 schemas/manifest.schema.json
 src/                     # CLI and installer, no external dependencies

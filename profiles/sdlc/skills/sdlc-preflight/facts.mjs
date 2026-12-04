@@ -1,0 +1,205 @@
+#!/usr/bin/env node
+// Installed by ai-bootstrap with the sdlc-preflight skill. Prints a short fact sheet for the verifier,
+// so it judges the exceptions instead of collecting the facts by hand:
+//
+//   node <settings>/skills/sdlc-preflight/facts.mjs <TICKET> [--base <ref>]
+//
+// <settings> is `.claude` or `.github`. Run it anywhere inside the repository. The base defaults to
+// origin/HEAD, then main. It reads .sdlc/<TICKET>/ and git, and changes nothing.
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const RUN_KINDS = ['Red', 'Green', 'Subset', 'Lint'];
+const MAX_ITEMS = 15;
+
+// The text under a "## <title>" heading, up to the next heading of level 1 or 2.
+export function section(text, title) {
+  const lines = text.split(/\r?\n/);
+  const start = lines.findIndex((l) => new RegExp(`^##\\s+${title}\\b`, 'i').test(l));
+  if (start < 0) return '';
+  const end = lines.findIndex((l, i) => i > start && /^#{1,2}\s/.test(l));
+  return lines.slice(start + 1, end < 0 ? undefined : end).join('\n');
+}
+
+export function frontmatterStatus(text) {
+  return text.match(/^---\r?\n[\s\S]*?^status:\s*(\S+)/m)?.[1] ?? 'missing';
+}
+
+export function criteria(planText) {
+  const items = section(planText, 'Acceptance criteria')
+    .split('\n')
+    .map((l) => l.match(/^\s*[-*]\s*\[([ xX])\]\s*(.*)$/))
+    .filter(Boolean)
+    .map(([, mark, text]) => ({ done: mark !== ' ', postDeploy: /\(post-deploy/i.test(text) }));
+  const pre = items.filter((c) => !c.postDeploy);
+  return { pre: pre.length, preDone: pre.filter((c) => c.done).length, post: items.length - pre.length };
+}
+
+export function normalizePath(p) {
+  return p.trim().replace(/^`|`$/g, '').replace(/\\/g, '/').replace(/^\.\//, '');
+}
+
+// Run lines look like `- Red: <command> - <outcome>`; the kind may be bold or in backticks.
+export function testRuns(resultText) {
+  const counts = Object.fromEntries(RUN_KINDS.map((k) => [k, 0]));
+  for (const line of resultText.split('\n')) {
+    const kind = line.match(/^\s*[-*]\s*[*`]*(Red|Green|Subset|Lint)[*`]*\s*:/i)?.[1];
+    if (kind) counts[RUN_KINDS.find((k) => k.toLowerCase() === kind.toLowerCase())]++;
+  }
+  return counts;
+}
+
+// The list under a "Rules applied" line: `- path/file: name; name` (or `none`), as `rules.mjs --names` prints it.
+export function rulesApplied(resultText) {
+  const records = new Map();
+  let inList = false;
+  for (const line of resultText.split('\n')) {
+    if (/rules applied/i.test(line)) {
+      inList = true;
+      continue;
+    }
+    if (!inList || !line.trim()) continue;
+    const item = line.match(/^\s*[-*]\s*(.+?):\s+(.*)$/);
+    if (!item) {
+      inList = false;
+      continue;
+    }
+    const names = item[2].replace(/`/g, '').split(/[;,]/).map((n) => n.trim().toLowerCase()).filter((n) => n && !/^none( applied)?$/.test(n));
+    records.set(normalizePath(item[1]), names);
+  }
+  return records;
+}
+
+// A path counts as mentioned only as a whole, so `a.py` does not match inside `data.py` or `a.pyi`.
+export function mentions(text, file) {
+  const escaped = file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(^|[^\\w./-])${escaped}($|[^\\w/-]|\\.(?!\\w))`, 'm').test(text);
+}
+
+function git(root, args) {
+  const result = spawnSync('git', args, { cwd: root, encoding: 'utf8' });
+  if (result.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${result.stderr.trim()}`);
+  return result.stdout;
+}
+
+function resolveBase(root, requested) {
+  const candidates = requested ? [requested] : [spawnSync('git', ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], { cwd: root, encoding: 'utf8' }).stdout.trim(), 'main'];
+  const base = candidates.find((ref) => ref && spawnSync('git', ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { cwd: root }).status === 0);
+  if (!base) throw new Error(`base ${requested ?? 'origin/HEAD or main'} not found; pass --base <ref>`);
+  return base;
+}
+
+function changedFiles(root, base) {
+  const lists = [
+    git(root, ['diff', '--name-only', `${base}...HEAD`]),
+    git(root, ['diff', '--name-only', '--cached']),
+    git(root, ['diff', '--name-only']),
+    git(root, ['ls-files', '--others', '--exclude-standard']),
+  ];
+  return [...new Set(lists.flatMap((l) => l.split('\n').map((f) => f.trim()).filter(Boolean)))].sort();
+}
+
+async function loadRuleMatcher(root) {
+  const script = path.join(root, '.ai-bootstrap', 'rules.mjs');
+  if (!fs.existsSync(script)) return null;
+  const { loadRules, matchRules } = await import(pathToFileURL(script).href);
+  const rules = loadRules();
+  return (file) => matchRules([path.join(root, file)], rules, root).map((r) => r.name);
+}
+
+function list(lines) {
+  if (!lines.length) return ['- none'];
+  return [...lines.slice(0, MAX_ITEMS), ...(lines.length > MAX_ITEMS ? [`- ... and ${lines.length - MAX_ITEMS} more`] : [])];
+}
+
+const sameNames = (a, b) => a.length === b.length && [...a].sort().every((n, i) => n === [...b].sort()[i]);
+
+export async function facts(root, ticket, requestedBase) {
+  const dir = path.join(root, '.sdlc', ticket);
+  if (!fs.existsSync(dir)) throw new Error(`no ticket folder .sdlc/${ticket}/`);
+  const read = (rel) => (fs.existsSync(path.join(dir, rel)) ? fs.readFileSync(path.join(dir, rel), 'utf8') : '');
+  const plan = read('plan.md');
+  const baseline = section(read('discovery/code.md'), 'Baseline state');
+  const taskDir = path.join(dir, 'tasks');
+  const tasks = (fs.existsSync(taskDir) ? fs.readdirSync(taskDir) : [])
+    .map((f) => f.match(/^task(\d+)\.md$/)?.[1])
+    .filter(Boolean)
+    .map(Number)
+    .sort((a, b) => a - b)
+    .map((n) => {
+      const text = read(`tasks/task${n}.md`);
+      const result = section(text, 'Result');
+      return { n, text, status: frontmatterStatus(text), runs: testRuns(result), rules: rulesApplied(result) };
+    });
+
+  const base = resolveBase(root, requestedBase);
+  const changed = changedFiles(root, base);
+  const preExisting = changed.filter((f) => mentions(baseline, f));
+  const ticketFiles = changed.filter((f) => !preExisting.includes(f));
+  const unmentioned = ticketFiles.filter((f) => !tasks.some((t) => mentions(t.text, f)));
+
+  const matcher = await loadRuleMatcher(root);
+  const gaps = [];
+  if (matcher) {
+    for (const file of ticketFiles.filter((f) => fs.existsSync(path.join(root, f)))) {
+      const expected = matcher(file);
+      const records = tasks.filter((t) => t.rules.has(file));
+      const show = (names) => names.join('; ') || 'none';
+      if (!records.length) {
+        if (expected.length) gaps.push(`- no task records \`${file}\`: script ${show(expected)}`);
+        continue;
+      }
+      for (const t of records) {
+        if (!sameNames(t.rules.get(file), expected)) gaps.push(`- task ${t.n} \`${file}\`: script ${show(expected)}; task ${show(t.rules.get(file))}`);
+      }
+    }
+  }
+
+  const c = criteria(plan);
+  const committed = git(root, ['diff', '--shortstat', `${base}...HEAD`]).trim() || 'no committed changes';
+  const uncommitted = git(root, ['diff', '--shortstat', 'HEAD']).trim();
+  const untracked = git(root, ['ls-files', '--others', '--exclude-standard']).split('\n').filter(Boolean).length;
+  return [
+    `# Preflight facts: ticket ${ticket}, base ${base}`,
+    `Plan: status ${frontmatterStatus(plan)}; pre-deploy criteria ${c.preDone} of ${c.pre} checked; post-deploy criteria ${c.post}`,
+    `Diff ${base}...HEAD: ${committed}`,
+    `Uncommitted: ${uncommitted || 'none'}; untracked files: ${untracked}`,
+    `Changed files: ${ticketFiles.length} (plus ${preExisting.length} listed in "Baseline state", not checked)`,
+    '',
+    '## Tasks',
+    ...list(
+      tasks.map((t) => {
+        const missing = RUN_KINDS.filter((k) => !t.runs[k]);
+        const runs = RUN_KINDS.map((k) => `${k} ${t.runs[k]}`).join(', ');
+        return `- task ${t.n}: status ${t.status}; runs ${runs}${missing.length ? ` (none: ${missing.join(', ')})` : ''}; rules recorded for ${t.rules.size} files`;
+      }),
+    ),
+    '',
+    '## Rule-name gaps',
+    ...(matcher ? list(gaps) : ['- not checked: .ai-bootstrap/rules.mjs not found']),
+    '',
+    '## Changed files no task mentions',
+    ...list(unmentioned.map((f) => `- \`${f}\``)),
+  ].join('\n');
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const args = process.argv.slice(2);
+  const baseAt = args.indexOf('--base');
+  const base = baseAt >= 0 ? args[baseAt + 1] : undefined;
+  const ticket = args.filter((_, i) => baseAt < 0 || (i !== baseAt && i !== baseAt + 1))[0];
+  if (!ticket || ticket.startsWith('-') || (baseAt >= 0 && !base)) {
+    console.error('usage: node <settings>/skills/sdlc-preflight/facts.mjs <TICKET> [--base <ref>]');
+    process.exitCode = 1;
+  } else {
+    try {
+      const root = git(process.cwd(), ['rev-parse', '--show-toplevel']).trim();
+      console.log(await facts(root, ticket, base));
+    } catch (error) {
+      console.error(`facts.mjs: ${error.message}`);
+      process.exitCode = 1;
+    }
+  }
+}
