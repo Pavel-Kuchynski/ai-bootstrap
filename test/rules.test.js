@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { install } from '../src/installer.js';
-import { globToRegExp, matchRules, render } from '../profiles/sdlc/agents/scripts/rules.mjs';
+import { globToRegExp, matchRules, render, renderNames } from '../profiles/sdlc/agents/scripts/rules.mjs';
 
 const SCRIPT = path.join(import.meta.dirname, '..', 'profiles', 'sdlc', 'agents', 'scripts', 'rules.mjs');
 const FAKE_RULES = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'fake-rules.json'), 'utf8'));
@@ -114,6 +114,12 @@ describe('render', () => {
   });
 });
 
+describe('renderNames', () => {
+  it('prints one line per file with the rule names, or none', () => {
+    assert.equal(renderNames(FAKE_RULES, ['a.py', 'notes.txt', 'Makefile'], SCRIPT_ROOT), 'a.py: fake-python; fake-data\nnotes.txt: none\nMakefile: fake-makefile');
+  });
+});
+
 describe('rules.mjs process', () => {
   let root;
   const run = (args, input, cwd = root) => spawnSync(process.execPath, [path.join(root, '.ai-bootstrap', 'rules.mjs'), ...args], { cwd, input, encoding: 'utf8' });
@@ -130,7 +136,7 @@ describe('rules.mjs process', () => {
     it('prints the usage and fails without arguments', () => {
       const result = run([]);
       assert.equal(result.status, 1);
-      assert.match(result.stderr, /usage: node \.ai-bootstrap\/rules\.mjs <file\.\.\.> \| --list \| --check \| --hook/);
+      assert.match(result.stderr, /usage: node \.ai-bootstrap\/rules\.mjs <file\.\.\.> \| --names <file\.\.\.> \| --list \| --check \| --hook/);
       assert.equal(result.stdout, '');
     });
 
@@ -189,6 +195,18 @@ describe('rules.mjs process', () => {
       assert.match(result.stdout, /^Project rules for `src\/a\.py`, `Makefile` \(follow them in this change\):/);
       for (const heading of ['FakePython', 'FakeMakefile', 'FakeData']) assert.match(result.stdout, new RegExp(`## ${heading}`));
       assert.doesNotMatch(result.stdout, /## FakeWeb|## FakeLegacy|## FakeDocs/);
+    });
+
+    it('--names prints only the rule names per file, without rule texts', () => {
+      const result = run(['--names', 'src/a.py', 'notes.txt']);
+      assert.equal(result.status, 0);
+      assert.equal(result.stdout, 'src/a.py: fake-python; fake-data\nnotes.txt: none\n');
+    });
+
+    it('--names without files prints the usage and fails', () => {
+      const result = run(['--names']);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /usage:/);
     });
 
     it('says so when no rule applies', () => {

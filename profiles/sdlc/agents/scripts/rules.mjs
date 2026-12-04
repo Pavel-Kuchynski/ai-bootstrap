@@ -2,6 +2,7 @@
 // Installed by ai-bootstrap. Picks the file-specific rules that apply to the files an agent edits.
 //
 //   node .ai-bootstrap/rules.mjs <file...>   print the rules that apply to these files
+//   node .ai-bootstrap/rules.mjs --names <file...>   print only the rule names, one line per file
 //   node .ai-bootstrap/rules.mjs --list      list file-specific rules and their paths
 //   node .ai-bootstrap/rules.mjs --check     list rules that match no tracked file of this repository
 //   node .ai-bootstrap/rules.mjs --hook      Claude Code PreToolUse hook (reads the hook JSON from stdin)
@@ -71,6 +72,11 @@ export function render(rules, files) {
   return [header, ...rules.map((r) => r.body.trim())].join('\n\n');
 }
 
+// One line per file, so a task's "Rules applied" record can be compared with it line by line.
+export function renderNames(rules, files, cwd = process.cwd()) {
+  return files.map((f) => `${f}: ${matchRules([f], rules, cwd).map((r) => r.name).join('; ') || 'none'}`).join('\n');
+}
+
 function filesFromHookInput(input) {
   const toolInput = input.tool_input ?? {};
   return [toolInput.file_path, toolInput.notebook_path, ...(toolInput.edits ?? []).map((e) => e.file_path)].filter(Boolean);
@@ -117,8 +123,12 @@ function cli(args) {
     return 0;
   }
   if (args[0] === '--check') return check(rules);
+  if (args[0] === '--names' && args.length > 1) {
+    console.log(renderNames(rules, args.slice(1)));
+    return 0;
+  }
   if (!args.length || args[0].startsWith('-')) {
-    console.error('usage: node .ai-bootstrap/rules.mjs <file...> | --list | --check | --hook');
+    console.error('usage: node .ai-bootstrap/rules.mjs <file...> | --names <file...> | --list | --check | --hook');
     return 1;
   }
   const matched = matchRules(args, rules);

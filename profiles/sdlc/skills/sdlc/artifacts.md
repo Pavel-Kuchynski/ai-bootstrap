@@ -56,7 +56,7 @@ R reads, C creates, M modifies. Paths are relative to `.sdlc/<TICKET>/`. Each sk
 | `sdlc-implement` | | R | R | R, C (fixes), M (`status`) | R (when fixing) | R (when fixing) | |
 | `sdlc-implementer` | | R | R | R, M ("Result" and "Side findings" sections) | R (when fixing) | R (when fixing) | |
 | `sdlc-preflight` | | | R, M (criteria checkboxes, via `sdlc-verifier`) | R | C via `sdlc-verifier` | | |
-| `sdlc-verifier` | | R | R, M (criteria checkboxes only) | R | C | | |
+| `sdlc-verifier` | | R | R, M (criteria checkboxes only) | R | R (previous), C | | |
 | `sdlc-review` | | | R | | R | C via `sdlc-reviewer`, M ("rejected" marks) | |
 | `sdlc-reviewer` | R | | R | R | | R (previous), C | |
 | `sdlc-ship` | R | R | R | R | R | R (latest) | |
