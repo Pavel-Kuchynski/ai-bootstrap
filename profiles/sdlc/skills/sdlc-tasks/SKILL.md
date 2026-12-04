@@ -45,13 +45,13 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
 
    ## Done when
    - [ ] Verifiable conditions.
-   - [ ] The project's tests pass.
+   - [ ] The test suites covering the changed files pass (recorded in "Test runs").
 
    ## Link to the plan
    Which items of "Changes" and "Acceptance criteria" it covers.
 
    ## Result
-   Filled in during execution: what was done, changed files, test output.
+   Filled in during execution: what was done, changed files, "Test runs" (Red, Green, Subset, Lint, each with command and outcome).
 
    ## Side findings
    Filled in during execution: what was noticed outside the scope of the task, or "none".
