@@ -33,7 +33,7 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
 
    ## How the project works
    Stack, structure, how to build and run the tests (exact commands).
-   Test suites: one line per suite, `<suite>: <command> - covers <paths>`, and the shared paths that affect every suite (root config, lockfile, shared libraries). The verifier uses this map to run only the suites for the changed paths. One suite for the whole project is one line.
+   Test suites: one line per suite, `<suite>: <command> - covers <paths>`, and the shared paths that affect every suite (root config, lockfile, shared libraries). The implementer uses this map to run only the suites for the changed paths, and the verifier to check that it did. One suite for the whole project is one line.
 
    ## Baseline state
    The command and outcome of the test and linter run before any changes. What already fails or is not configured. `git status --short` before the ticket.

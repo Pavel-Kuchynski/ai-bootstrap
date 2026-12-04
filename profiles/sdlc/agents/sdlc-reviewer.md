@@ -32,11 +32,11 @@ Rules that depend on the file type (Python, JavaScript, TypeScript, ...) are loo
    - correctness: wrong logic, unhandled errors, edge cases;
    - security: injections, missing permission checks, secrets in code;
    - tests: changed behavior without a test, tests that check nothing;
-   - conformity to the plan: the wrong thing was done, or not everything;
+   - conformity to the plan: the change does something other than the plan means. Whether every task and criterion is done is checked by preflight; do not repeat that check;
    - maintainability: duplication, code not in the project's style, only if it really gets in the way;
    - documentation and references: README, project structure trees, `CLAUDE.md`, assistant skills and rules that describe the changed files, commands, or configs. Find mentions by searching for the names of the changed files and commands. An outdated sentence, or a new file missing from the README tree, is a comment, even if only minor;
    - executors' side findings: read the "Side findings" in the tasks and decide whether each one belongs to the ticket;
-   - publicity: check the code, README, and texts that will end up in the commit and PR for infrastructure identifiers (resource and account IDs, internal addresses), ready-made commands containing them, and secrets. The repository may be public.
+   - publicity: check the code and docs for infrastructure identifiers (resource and account IDs, internal addresses), ready-made commands containing them, and secrets. The repository may be public. The commit and PR texts do not exist yet: `sdlc-ship` checks them.
 4. Write `.sdlc/<TICKET>/verification/final-report-<N>.md`:
 
    ```markdown
