@@ -201,6 +201,56 @@ The two decisions that belong to the developer go through Claude Code's permissi
 
 Every artifact keeps a "Side findings" section, and before the commit the orchestrator shows the developer a summary of them. Manual steps from the plan are immediately opened as separate issues. The plan's assumptions about the environment are verified with a command before approval, and `artifacts.md` describes how to tell line-ending noise (`core.autocrlf`) from real edits on Windows. Small tickets are not split into many tasks.
 
+### Running the SDLC with the hook log
+
+The hook log shows what the hooks did during a ticket: which checks denied a call, asked you, sent a subagent back or added context, how long each hook took, and whether a hook failed. A failed hook lets the call through, so without the log a failure goes unnoticed. Use it to pilot the hooks on a real ticket and to tell a real catch from a false positive. It is available in Claude Code only, because the other targets have no hooks.
+
+1. **Install the profile for Claude Code** in the target repository, or `sync` an existing install so the hooks are current:
+
+   ```bash
+   npx @pavel-kuchynski/ai-bootstrap install sdlc --target claude
+   ```
+
+2. **Turn the log on** with the environment variable `SDLC_HOOKS_LOG=1`. Either for every session in this repository, in `.claude/settings.local.json` (your personal settings; keep the file out of git):
+
+   ```json
+   { "env": { "SDLC_HOOKS_LOG": "1" } }
+   ```
+
+   or for one session, when you start Claude Code:
+
+   ```bash
+   SDLC_HOOKS_LOG=1 claude                   # Bash
+   ```
+
+   ```powershell
+   $env:SDLC_HOOKS_LOG = '1'; claude         # PowerShell
+   ```
+
+   Start a new session after changing the setting.
+
+3. **Work on the ticket as usual**, for example "pick up issue 42" or `/sdlc 42`. Each call of the SDLC hook and the rules hook appends one JSON line to `.sdlc/hook-log.jsonl`. The log starts once `.sdlc/` exists: stage 1 creates it, so the very first session start of a new ticket is not recorded. The file is under `.sdlc/`, which git ignores; it is shared by all tickets, and each line names its ticket.
+
+4. **Read the summary** at any point, from the repository root:
+
+   ```bash
+   node .ai-bootstrap/hooks/log-summary.mjs                    # the whole log
+   node .ai-bootstrap/hooks/log-summary.mjs --ticket 42        # one ticket
+   node .ai-bootstrap/hooks/log-summary.mjs --since 2026-12-09 --last 30
+   ```
+
+   It prints four sections:
+   - **Hook calls:** calls per hook, event and tool, with the average and 95th-percentile duration in milliseconds. The duration is the time inside the hook; Node start-up adds about 100–200 ms per call on Windows;
+   - **Decisions per check:** for each check (`git-state`, `ownership`, `ship-gate`, `implementer-stop`, `rules`, ...), how often it denied, asked, blocked, added context or let a note through, per agent;
+   - **Errors:** hook failures that let the call through;
+   - **Latest denials, prompts and blocks:** each with the first line of its message.
+
+   To judge a decision, compare its message with what the agent was doing. A denial the agent could not act on, or a block repeated with the same message, is a false positive worth reporting.
+
+5. **Turn the log off** by removing the variable, and delete `.sdlc/hook-log.jsonl` when you no longer need it.
+
+Each line has `ts`, `hook` (`sdlc` or `rules`), `event`, `tool`, `agent` (`null` for the main conversation), `ticket`, `ms` and `results`: one `{ check, decision, detail }` per check that acted (`deny`, `ask`, `block`, `context`, `note`, or `mark` when the rules hook saw a `rules.mjs` run). A call with no decision has empty `results`. A failure is a line with `error` instead. The details hold the first line of each hook message, which may name files, commands and branch names, so share the log only after you have read it.
+
 ## Lock-файл и конфликты
 
 The target repository gets `.ai-bootstrap.lock.json`: the installed profiles, targets, and hashes of all written files. Commit it. It is used to:
