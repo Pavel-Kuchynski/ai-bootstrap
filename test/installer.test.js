@@ -215,6 +215,21 @@ describe('globToRegExp', () => {
   }
 });
 
+describe('rule frontmatter', () => {
+  const profileWithRule = (frontmatter) => {
+    const dir = path.join(cwd, 'profiles');
+    fs.mkdirSync(path.join(dir, 'p', 'rules'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'p', 'manifest.json'), JSON.stringify({ name: 'p', description: 'test', rules: ['rules/r.md'] }));
+    fs.writeFileSync(path.join(dir, 'p', 'rules', 'r.md'), `---\n${frontmatter}\n---\n\n## R\n`);
+    return dir;
+  };
+
+  it('rejects an invalid `contains` and one without `paths`', () => {
+    assert.throws(() => plan({ profiles: ['p'], targets: ['claude'], profilesDir: profileWithRule("paths:\n  - \"**/*.py\"\ncontains: '(boto3'") }), /"contains" is not a valid regular expression/);
+    assert.throws(() => plan({ profiles: ['p'], targets: ['claude'], profilesDir: profileWithRule("contains: 'boto3'") }), /"contains" needs "paths"/);
+  });
+});
+
 describe('profiles', () => {
   it('every bundled profile renders for every target', () => {
     for (const name of listProfiles()) plan({ profiles: [name], targets: TARGET_NAMES });

@@ -102,6 +102,14 @@ describe('matchRules', () => {
     assert.deepEqual(match(['../outside.py', 'inside.py']), ['fake-python', 'fake-data']);
   });
 
+  it('applies a `contains` rule only to matching content, and to files that do not exist yet', () => {
+    const rules = [...FAKE_RULES, { name: 'fake-aws', paths: ['**/*.py'], contains: '\\bboto3\\b', body: '## FakeAws' }];
+    const aws = (content) => names(matchRules(['a.py'], rules, SCRIPT_ROOT, () => content)).includes('fake-aws');
+    assert.ok(aws('import boto3\n'));
+    assert.ok(!aws('import os\n'));
+    assert.ok(aws(null), 'unknown content: the rule applies');
+  });
+
   it('ignores the repository root itself', () => {
     assert.deepEqual(match(['.']), []);
   });
@@ -272,6 +280,42 @@ describe('rules.mjs process', () => {
     it('keeps sessions independent', () => {
       assert.match(context(run(['--hook'], event(newSession(), { file_path: 'a.py' }))), /## FakePython/);
       assert.match(context(run(['--hook'], event(newSession(), { file_path: 'a.py' }))), /## FakePython/);
+    });
+
+    describe('with rules too long for a hook', () => {
+      const BIG = [
+        { name: 'big', paths: ['**/*.py'], body: `## Big\n\n${'- a long rule line\n'.repeat(600)}` },
+        { name: 'aws', paths: ['**/*.py'], contains: '\\bboto3\\b', body: '## Aws\n\n- aws rule' },
+      ];
+      const shell = (session, command, extra = {}) => run(['--hook'], JSON.stringify({ session_id: session, cwd: root, tool_name: 'Bash', tool_input: { command }, ...extra }));
+      const decision = (result) => (result.stdout ? JSON.parse(result.stdout).hookSpecificOutput : null);
+
+      beforeEach(() => fs.writeFileSync(path.join(root, '.ai-bootstrap', 'rules.json'), JSON.stringify(BIG)));
+
+      it('denies the first edit and names the command that prints them', () => {
+        const session = newSession();
+        const out = decision(run(['--hook'], event(session, { file_path: path.join(root, 'src', 'a.py') })));
+        assert.equal(out.permissionDecision, 'deny');
+        assert.match(out.permissionDecisionReason, /Project rules apply to `src\/a\.py`: big, aws\./);
+        assert.match(out.permissionDecisionReason, /^node ".+\/\.ai-bootstrap\/rules\.mjs" ".+\/src\/a\.py"$/m);
+        assert.equal(out.permissionDecision, decision(run(['--hook'], event(session, { file_path: 'src/a.py' }))).permissionDecision, 'still denied');
+      });
+
+      it('lets the edit through once the agent has run rules.mjs for the file', () => {
+        const session = newSession();
+        assert.equal(shell(session, 'node .ai-bootstrap/rules.mjs --names src/a.py').stdout, '');
+        assert.equal(decision(run(['--hook'], event(session, { file_path: 'src/a.py' }))).permissionDecision, 'deny', '--names prints no rule texts');
+        assert.equal(shell(session, `cd "${root}" && node "$(git rev-parse --show-cdup).ai-bootstrap/rules.mjs" src/a.py 2>&1 | head -400`).stdout, '');
+        assert.equal(run(['--hook'], event(session, { file_path: 'src/b.py' })).stdout, '');
+        assert.equal(decision(run(['--hook'], event(session, { file_path: 'src/a.py' }, { agent_id: 'sub-1' }))).permissionDecision, 'deny', 'a subagent reads them itself');
+      });
+
+      it('judges `contains` by the content the edit writes', () => {
+        fs.writeFileSync(path.join(root, '.ai-bootstrap', 'rules.json'), JSON.stringify(BIG.slice(1)));
+        const session = newSession();
+        assert.equal(run(['--hook'], event(session, { file_path: 'src/a.py', content: 'import os\n' }, { tool_name: 'Write' })).stdout, '');
+        assert.match(context(run(['--hook'], event(session, { file_path: 'src/a.py', content: 'import boto3\n' }, { tool_name: 'Write' }))), /## Aws/);
+      });
     });
 
     it('reads every file of a MultiEdit call', () => {
