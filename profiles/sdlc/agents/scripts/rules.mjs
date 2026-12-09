@@ -82,21 +82,38 @@ function filesFromHookInput(input) {
   return [toolInput.file_path, toolInput.notebook_path, ...(toolInput.edits ?? []).map((e) => e.file_path)].filter(Boolean);
 }
 
-// Injects each rule once per session so repeated edits of the same kind of file stay cheap.
+const SEEN_PREFIX = 'ai-bootstrap-rules-';
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// Injects each rule once per agent so repeated edits of the same kind of file stay cheap. Subagents share
+// the session_id of the main conversation but have their own context, so they are keyed by agent_id too.
 function hook(stdin) {
   const input = JSON.parse(stdin);
   const files = filesFromHookInput(input);
   const cwd = input.cwd ?? process.cwd();
   const matched = matchRules(files, loadRules(), cwd);
-  const seenFile = path.join(os.tmpdir(), `ai-bootstrap-rules-${String(input.session_id ?? 'default').replace(/[^\w-]/g, '_')}.json`);
-  let seen = [];
+  const key = [input.session_id ?? 'default', input.agent_id].filter(Boolean).join('-');
+  const seenFile = path.join(os.tmpdir(), `${SEEN_PREFIX}${String(key).replace(/[^\w-]/g, '_')}.json`);
+  let seen = null;
   try {
     seen = JSON.parse(fs.readFileSync(seenFile, 'utf8'));
   } catch {}
-  const fresh = matched.filter((r) => !seen.includes(r.name));
+  const fresh = matched.filter((r) => !(seen ?? []).includes(r.name));
   if (!fresh.length) return;
-  fs.writeFileSync(seenFile, JSON.stringify([...seen, ...fresh.map((r) => r.name)]));
+  if (!seen) removeStaleSeenFiles();
+  fs.writeFileSync(seenFile, JSON.stringify([...(seen ?? []), ...fresh.map((r) => r.name)]));
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: render(fresh, files.map((f) => path.relative(ROOT, path.resolve(cwd, f)).split(path.sep).join('/'))) } }));
+}
+
+// Runs when an agent sees its first rule, so the temp folder is scanned rarely.
+function removeStaleSeenFiles() {
+  const dir = os.tmpdir();
+  for (const name of fs.readdirSync(dir).filter((n) => n.startsWith(SEEN_PREFIX))) {
+    try {
+      const file = path.join(dir, name);
+      if (Date.now() - fs.statSync(file).mtimeMs > DAY_MS) fs.rmSync(file);
+    } catch {}
+  }
 }
 
 // Information only: a rule for a language the repository does not use is expected to match nothing.
