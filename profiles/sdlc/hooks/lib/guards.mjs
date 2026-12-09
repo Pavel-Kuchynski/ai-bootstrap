@@ -2,6 +2,7 @@
 // an empty list lets the tool call through. The text rules they enforce are in the sdlc skills and agents.
 import fs from 'node:fs';
 import path from 'node:path';
+import { verifierLaunchProblems } from './subagents.mjs';
 import { commands, ghCall, gitCall, hasFlag, optionValues } from './shell.mjs';
 import { BRANCH_TICKET, artifactOf, contentAfter, frontmatter, latestReport, readArtifact, relative, status } from './ticket.mjs';
 
@@ -42,7 +43,7 @@ const OVERRIDE = 'For a deliberate exception, the developer can start Claude Cod
 const deny = (reason) => ({ decision: 'deny', reason: `SDLC hook: ${reason} ${OVERRIDE}` });
 const ask = (reason) => ({ decision: 'ask', reason: `SDLC hook: ${reason}` });
 
-export function preToolUse(input, ctx) {
+export async function preToolUse(input, ctx) {
   const tool = input.tool_name;
   const toolInput = input.tool_input ?? {};
   if (tool === 'Bash' || tool === 'PowerShell') return shellChecks(String(toolInput.command ?? ''), ctx);
@@ -159,7 +160,7 @@ function rejectedMarksOnly(tool, toolInput) {
   return ok ? [] : [deny('a review report is written by sdlc-reviewer; the orchestrator only adds "rejected: <reason>" marks to it. If the report is wrong, launch the reviewer again.')];
 }
 
-function agentChecks(toolInput, ctx) {
+async function agentChecks(toolInput, ctx) {
   const type = toolInput.subagent_type;
   if (!isSdlc(type)) return [];
   const found = [];
@@ -170,5 +171,9 @@ function agentChecks(toolInput, ctx) {
   if (!branchTicket) found.push(deny(`the working copy is on \`${ctx.branch || 'a detached HEAD'}\`, not on a ticket branch (<type>/<TICKET>-<slug>). Subagents on the wrong branch work for nothing: find out why the branch changed (\`git reflog\`) before launching ${type}.`));
   else if (named.length && !named.includes(branchTicket)) found.push(deny(`the brief is for ticket ${[...new Set(named)].join(', ')}, but the branch \`${ctx.branch}\` is ticket ${branchTicket}. Switch to the ticket branch first.`));
   else if (!fs.existsSync(path.join(ctx.root, '.sdlc', branchTicket))) found.push(deny(`the branch \`${ctx.branch}\` is ticket ${branchTicket}, but .sdlc/${branchTicket}/ does not exist.`));
+  else if (type === 'sdlc-verifier') {
+    const unfinished = await verifierLaunchProblems(ctx.root, branchTicket);
+    if (unfinished.length) found.push(deny(`preflight would fail: ${unfinished.join('; ')}. Finish the tasks in sdlc-implement (a task is done only with its test runs recorded), then launch the verifier.`));
+  }
   return found;
 }

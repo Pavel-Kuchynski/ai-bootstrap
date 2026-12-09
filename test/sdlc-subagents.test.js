@@ -1,0 +1,183 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { afterEach, beforeEach, describe, it } from 'node:test';
+import { install } from '../src/installer.js';
+
+// These tests run the hook as installed: .ai-bootstrap/hooks/ with the installed facts.mjs and rules.mjs.
+let root;
+let hook;
+
+const git = (...args) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: root, encoding: 'utf8' });
+const write = (rel, text) => {
+  fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+  fs.writeFileSync(path.join(root, rel), text);
+};
+const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
+const names = (file) => spawnSync(process.execPath, ['.ai-bootstrap/rules.mjs', '--names', file], { cwd: root, encoding: 'utf8' }).stdout.trim();
+const event = (name, input) => hook.run(name, { cwd: root, hook_event_name: name, ...input }, { CLAUDE_PROJECT_DIR: root });
+const stop = (agent_type, agent_id = `${agent_type}-1`) => event('SubagentStop', { agent_type, agent_id });
+const start = (agent_type, agent_id = `${agent_type}-1`) => event('SubagentStart', { agent_type, agent_id });
+
+const task = (status, { tests = '- `test_a.py`: export returns rows', result = '' } = {}) =>
+  `---\nticket: 42\ntask: 1\nstatus: ${status}\ndepends_on: []\n---\n\n# Task 1: export\n\n## What to do\nAdd export.\n\n## Tests (written first)\n${tests}\n\n## Done when\n- [ ] works\n\n## Result\n${result}\n\n## Side findings\nnone\n`;
+const runs = '- Red: `pytest test_a.py` - 1 failed: NameError\n- Green: `pytest test_a.py` - 1 passed\n- Subset: `pytest` - 4 passed\n- Lint: `ruff check src` - clean\n';
+const fullResult = () => `Changed \`src/a.py\`.\n\nRules applied (from rules.mjs --names):\n- ${names('src/a.py')}\n\nTest runs:\n${runs}`;
+
+beforeEach(async () => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'sdlc-subagents-'));
+  git('init', '-q', '-b', 'main');
+  write('.gitignore', '.sdlc/\n');
+  install({ cwd: root, profiles: ['sdlc'], targets: ['claude'] });
+  git('add', '.');
+  git('commit', '-q', '-m', 'base');
+  git('switch', '-q', '-c', 'feat/42-export');
+  write('src/a.py', 'def export():\n    return []\n');
+  write('.sdlc/42/discovery/code.md', '---\nticket: 42\nstatus: done\n---\n\n## Baseline state\n`pytest` - 3 passed. `git status --short`: clean\n');
+  write('.sdlc/42/plan.md', '---\nticket: 42\nstatus: approved\n---\n\n## Acceptance criteria\n- [ ] export works\n- [ ] (post-deploy) dashboard\n');
+  write('.sdlc/42/tasks/task1.md', task('in-progress'));
+  hook = await import(pathToFileURL(path.join(root, '.ai-bootstrap/hooks/sdlc-hook.mjs')).href);
+});
+afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+
+describe('install', () => {
+  it('registers the subagent hooks for the sdlc agents', () => {
+    const { hooks } = JSON.parse(read('.claude/settings.json'));
+    assert.equal(hooks.SubagentStart[0].matcher, 'sdlc-verifier|sdlc-reviewer');
+    assert.match(hooks.SubagentStop[0].hooks[0].command, /sdlc-hook\.mjs" SubagentStop$/);
+  });
+});
+
+describe('implementer stop', () => {
+  it('sends the subagent back while "Result" has no runs, at most twice', async () => {
+    const first = await stop('sdlc-implementer');
+    assert.equal(first.decision, 'block');
+    assert.match(first.reason, /check 1 of 2/);
+    assert.match(first.reason, /"Result" section of tasks\/task1\.md is empty/);
+    assert.match(first.reason, /no run is recorded/);
+    assert.match(first.reason, /no task records `src\/a\.py`/);
+    assert.equal((await stop('sdlc-implementer')).decision, 'block');
+    assert.equal(await stop('sdlc-implementer'), null, 'the third stop goes through');
+  });
+
+  it('asks for the Red run of a task that adds a test', async () => {
+    write('.sdlc/42/tasks/task1.md', task('in-progress', { result: fullResult().replace(/- Red:.*\n/, '') }));
+    const { reason } = await stop('sdlc-implementer');
+    assert.match(reason, /adds a test, but "Test runs" has no Red run/);
+    assert.doesNotMatch(reason, /Rules applied/);
+  });
+
+  it('does not ask for Red and Green when the task adds no test', async () => {
+    write('.sdlc/42/tasks/task1.md', task('in-progress', { tests: 'none', result: fullResult().replace(/- (Red|Green):.*\n/g, '') }));
+    assert.equal(await stop('sdlc-implementer'), null);
+  });
+
+  it('flags a "Rules applied" line that differs from rules.mjs --names', async () => {
+    write('.sdlc/42/tasks/task1.md', task('in-progress', { result: fullResult().replace(/- src\/a\.py: .*/, '- src/a.py: python') }));
+    assert.match((await stop('sdlc-implementer')).reason, /"Rules applied" does not match[\s\S]*task 1 `src\/a\.py`: script python; /);
+  });
+
+  it('lets a complete task through', async () => {
+    write('.sdlc/42/tasks/task1.md', task('in-progress', { result: fullResult() }));
+    assert.equal(await stop('sdlc-implementer'), null);
+  });
+
+  it('does nothing when no task is in progress', async () => {
+    write('.sdlc/42/tasks/task1.md', task('todo'));
+    assert.equal(await stop('sdlc-implementer'), null);
+  });
+});
+
+describe('verifier', () => {
+  const launch = () => event('PreToolUse', { tool_name: 'Agent', tool_input: { subagent_type: 'sdlc-verifier', description: 'd', prompt: 'Preflight for .sdlc/42/.' } });
+  const preflight = (status, tasks = '- [x] Task 1: export — `src/a.py:1`') =>
+    `---\nticket: 42\nstatus: ${status}\n---\n\n# Preflight\n\n## Tasks\n${tasks}\n\n## Acceptance criteria\n- [x] export works — test\n\n## Tests\n- Task 1: as recorded\n\n## Extra changes\nnone\n\n## Post-deploy\n- [ ] dashboard — not checked\n\n## Side findings\nnone\n`;
+
+  it('is not launched while a task is unfinished', async () => {
+    const out = await launch();
+    assert.equal(out.hookSpecificOutput.permissionDecision, 'deny');
+    assert.match(out.hookSpecificOutput.permissionDecisionReason, /preflight would fail: task 1 has `status: in-progress`/);
+    write('.sdlc/42/tasks/task1.md', task('done', { result: fullResult() }));
+    assert.equal(await launch(), null);
+  });
+
+  it('gets the fact sheet at start', async () => {
+    write('.sdlc/42/tasks/task1.md', task('done', { result: fullResult() }));
+    const context = (await start('sdlc-verifier')).hookSpecificOutput.additionalContext;
+    assert.match(context, /instead of running facts\.mjs/);
+    assert.match(context, /^# Preflight facts: ticket 42, base main$/m);
+    assert.match(context, /^- task 1: status done; runs Red 1, Green 1, Subset 1, Lint 1; rules recorded for 1 files$/m);
+  });
+
+  it('checks preflight.md when it stops', async () => {
+    await start('sdlc-verifier');
+    assert.match((await stop('sdlc-verifier')).reason, /preflight\.md was not written/);
+
+    write('.sdlc/42/verification/preflight.md', preflight('passed', '- [ ] Task 1: export — not done'));
+    const { reason } = await stop('sdlc-verifier', 'sdlc-verifier-2');
+    assert.match(reason, /`status: passed` with unchecked items in "Tasks"/);
+    assert.match(reason, /plan\.md still has 1 unchecked pre-deploy criteria/);
+
+    write('.sdlc/42/plan.md', read('.sdlc/42/plan.md').replace('- [ ] export', '- [x] export'));
+    write('.sdlc/42/verification/preflight.md', preflight('passed'));
+    assert.equal(await stop('sdlc-verifier', 'sdlc-verifier-3'), null);
+  });
+
+  it('notices a preflight.md left over from an earlier run', async () => {
+    write('.sdlc/42/verification/preflight.md', preflight('failed'));
+    const old = new Date(Date.now() - 60_000);
+    fs.utimesSync(path.join(root, '.sdlc/42/verification/preflight.md'), old, old);
+    await start('sdlc-verifier', 'v-new');
+    assert.match((await stop('sdlc-verifier', 'v-new')).reason, /not rewritten in this run/);
+  });
+});
+
+describe('reviewer', () => {
+  const report = (n, status, comments = '', previous = '') =>
+    `---\nticket: 42\nreport: ${n}\nstatus: ${status}\n---\n\n# Review ${n}\n\n${n > 1 ? `## Previous comments\n${previous}\n\n` : ''}## Comments\n${comments}\n\n## Side findings\nnone\n\n## Summary\nOk.\n`;
+
+  it('gets the changed files and the rule texts at start', async () => {
+    fs.rmSync(path.join(root, 'src/a.py'));
+    write('src/b.ts', 'export const b = 1;\n');
+    const context = (await start('sdlc-reviewer')).hookSpecificOutput.additionalContext;
+    assert.match(context, /Write verification\/final-report-1\.md/);
+    assert.match(context, /^- `src\/b\.ts`$/m);
+    assert.match(context, /do not run it again[\s\S]*Project rules for `src\/b\.ts`[\s\S]*## TypeScript/);
+  });
+
+  it('gets only the rule names when the texts are too long', async () => {
+    const context = (await start('sdlc-reviewer')).hookSpecificOutput.additionalContext;
+    assert.match(context, /too long to inject; run rules\.mjs/);
+    assert.match(context, /^src\/a\.py: python; python-aws;/m);
+    assert.doesNotMatch(context, /Project rules for/);
+  });
+
+  it('checks the report it was expected to write', async () => {
+    await start('sdlc-reviewer');
+    assert.match((await stop('sdlc-reviewer')).reason, /final-report-1\.md was not written/);
+
+    write('.sdlc/42/verification/final-report-1.md', report(1, 'passed', '### R1-1 [major] `src/a.py:1`\nNo empty case.'));
+    assert.match((await stop('sdlc-reviewer')).reason, /`status: passed` with 1 critical or major comments/);
+
+    write('.sdlc/42/verification/final-report-1.md', report(1, 'changes-requested', '### R1-1 [minor] `src/a.py:1`\nWording.'));
+    assert.equal(await stop('sdlc-reviewer'), null, 'the third stop of the same run goes through');
+  });
+
+  it('flags a changes-requested report with only minor comments', async () => {
+    await start('sdlc-reviewer', 'r-2');
+    write('.sdlc/42/verification/final-report-1.md', report(1, 'changes-requested', '### R1-1 [minor] `src/a.py:1`\nWording.'));
+    assert.match((await stop('sdlc-reviewer', 'r-2')).reason, /minor comments do not block, set passed/);
+  });
+
+  it('expects the next report number and its "Previous comments"', async () => {
+    write('.sdlc/42/verification/final-report-1.md', report(1, 'changes-requested', '### R1-1 [major] `src/a.py:1`\nBug.'));
+    await start('sdlc-reviewer', 'r-3');
+    write('.sdlc/42/verification/final-report-2.md', report(2, 'passed', 'none', '- [ ] R1-1: not fixed'));
+    assert.match((await stop('sdlc-reviewer', 'r-3')).reason, /0 critical or major comments and 1 previous comments not fixed/);
+    write('.sdlc/42/verification/final-report-2.md', report(2, 'passed', 'none', '- [x] R1-1: fixed'));
+    assert.equal(await stop('sdlc-reviewer', 'r-3'), null);
+  });
+});
