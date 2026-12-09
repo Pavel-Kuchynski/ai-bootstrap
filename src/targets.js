@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { walk } from './catalog.js';
 import { renderFrontmatter } from './frontmatter.js';
 
 const RULES_SCRIPT = new URL('../profiles/sdlc/agents/scripts/rules.mjs', import.meta.url);
@@ -11,7 +12,7 @@ const RULES_COMMAND = 'node "$(git rev-parse --show-cdup).ai-bootstrap/rules.mjs
 export const TARGETS = {
   claude: {
     label: 'Claude Code / CodeMie Code (.claude/)',
-    render: ({ agents, skills, rules }) => [
+    render: ({ agents, skills, rules, hooks, hookFiles }) => [
       ...agents.map((a) => file(`.claude/agents/${a.name}.md`, a.text)),
       ...skills.flatMap((s) => skillFiles('.claude/skills', s)),
       ...rules.map((r) => file(`.claude/rules/${r.name}.md`, renderFrontmatter({ paths: pathsOf(r) }) + r.body.trimStart())),
@@ -21,6 +22,9 @@ export const TARGETS = {
       ...(rules.some(pathsOf)
         ? [hook('.claude/settings.json', 'PreToolUse', 'Edit|Write|MultiEdit|NotebookEdit', `node "$CLAUDE_PROJECT_DIR/.ai-bootstrap/rules.mjs" --hook`)]
         : []),
+      // Profile hooks exist only in Claude Code; the other targets rely on the text instructions.
+      ...hookFiles.map((f) => file(`.ai-bootstrap/hooks/${f.rel}`, fs.readFileSync(f.source))),
+      ...hooks.map((h) => hook('.claude/settings.json', h.event, h.matcher, `node "$CLAUDE_PROJECT_DIR/.ai-bootstrap/${h.script}" ${h.event}`)),
     ],
   },
   copilot: {
@@ -90,14 +94,6 @@ function rulesScript(rules) {
 
 function skillFiles(base, skill) {
   return walk(skill.source).map((rel) => file(`${base}/${skill.name}/${rel}`, fs.readFileSync(path.join(skill.source, rel))));
-}
-
-function walk(dir, prefix = '') {
-  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
-    if (entry.isDirectory()) return walk(path.join(dir, entry.name), rel);
-    return entry.name === '.DS_Store' ? [] : [rel];
-  });
 }
 
 function file(relPath, content) {

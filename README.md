@@ -92,6 +92,7 @@ The choice is saved in `.ai-bootstrap.lock.json`, and the following `install` an
 | Skills | `.claude/skills/<name>/` | `.github/skills/<name>/` | — |
 | Rules without `paths` | `.claude/rules/<name>.md` | block in `.github/copilot-instructions.md` | block in `AGENTS.md` |
 | Rules with `paths` | `.claude/rules/<name>.md` with `paths:` + hook in `.claude/settings.json` | `.github/instructions/<name>.instructions.md` with `applyTo:` + `.ai-bootstrap/rules.mjs` | `.ai-bootstrap/rules.mjs` + instruction in `AGENTS.md` |
+| Profile `hooks` | `.ai-bootstrap/hooks/` + hooks in `.claude/settings.json` | — | — |
 
 Target paths are defined in `src/targets.js`. A new target is added there too.
 
@@ -173,6 +174,7 @@ profiles/
   <profile>/
     manifest.json        # profile manifest
     agents/<name>.md     # subagents (frontmatter: name, description, tools, model)
+    hooks/               # Claude Code hook scripts (manifest "hooks"), copied with helpers to .ai-bootstrap/hooks/
     agents/scripts/      # scripts for agents; sdlc/agents/scripts/rules.mjs (rule lookup by file path) is copied into the target repository
     skills/<name>/SKILL.md (+ any auxiliary skill files, e.g. sdlc-preflight/facts.mjs, the verifier's fact sheet)
     rules/<name>.md      # rules (frontmatter: description, paths — optional list of globs)
@@ -192,13 +194,15 @@ test/
   "extends": ["base"],
   "agents": ["agents/test-writer.md"],
   "skills": [],
-  "rules": ["rules/typescript.md"]
+  "rules": ["rules/typescript.md"],
+  "hooks": [{ "event": "PreToolUse", "matcher": "Bash|Edit|Write", "script": "hooks/guard.mjs" }]
 }
 ```
 
 - `name` must match the profile folder name.
 - Paths are relative to the profile folder.
 - `extends`: parent profiles are installed first. An agent, skill, or rule with the same name in a child profile overrides the parent's.
+- `hooks`: Claude Code hooks. The profile's whole `hooks/` folder is copied to `.ai-bootstrap/hooks/`, and each entry is registered in `.claude/settings.json` as `node "$CLAUDE_PROJECT_DIR/.ai-bootstrap/<script>" <event>` for `event` (`PreToolUse`, `PostToolUse`, `SubagentStart`, `SubagentStop`, `SessionStart`, `UserPromptSubmit`, `Stop`) and `matcher`. Other targets get no hooks.
 - Names (agent or rule file, skill folder) use kebab-case. If `name` is specified in frontmatter, it must match the file or folder name.
 
 ### Adding a profile

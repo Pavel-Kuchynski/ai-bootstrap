@@ -34,6 +34,20 @@
       "description": "Rule .md files, relative to the profile directory. Frontmatter \"paths\" (a list of globs) scopes a rule to matching files.",
       "type": "array",
       "items": { "type": "string", "pattern": "\\.md$" }
+    },
+    "hooks": {
+      "description": "Claude Code hooks. The profile's whole hooks/ folder is copied to .ai-bootstrap/hooks/, and each entry is registered in .claude/settings.json as `node .ai-bootstrap/<script> <event>`. Other targets get no hooks.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["event", "script"],
+        "additionalProperties": false,
+        "properties": {
+          "event": { "enum": ["PreToolUse", "PostToolUse", "SubagentStart", "SubagentStop", "SessionStart", "UserPromptSubmit", "Stop"] },
+          "matcher": { "description": "Tool name or agent type regex; empty matches everything.", "type": "string" },
+          "script": { "description": "A .mjs file under hooks/, relative to the profile directory.", "type": "string", "pattern": "^hooks/[\\w./-]+\\.mjs$" }
+        }
+      }
     }
   }
 }
