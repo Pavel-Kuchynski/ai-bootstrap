@@ -158,6 +158,18 @@ Work stops at stages 4 and 9 until the developer confirms. Stage 10 is needed wh
 
 The explorer and the verifier run on `haiku`, the implementer and the reviewer on `sonnet` (the `model` field in their frontmatter). This field is not carried over to Copilot. Discovery checks the baseline state (tests and linter) and, where it is safe, external configuration in read-only mode. The implementer runs only the test suites that cover its changes and records each run in the task; the verifier checks those records instead of running the tests again, and CI runs the full suite on the PR. The verifier starts from a fact sheet, `skills/sdlc-preflight/facts.mjs <TICKET>`: plan and criteria counts, the recorded test runs per task, rule-name gaps and changed files no task mentions. It judges only those exceptions, reports all gaps in one run, and on a repeat run reads only the fix tasks. Preflight and review are always run by subagents, not by the orchestrator. The `.sdlc/` folder must be kept in git's ignore list: the orchestrator checks this before starting work.
 
+In Claude Code, the profile's `PreToolUse` hook (`.ai-bootstrap/hooks/sdlc-hook.mjs`) enforces the mechanical rules instead of leaving them to the agents:
+
+- subagents do not change git state (`checkout`, `switch`, `reset`, `stash`, `commit`, `push`, ...);
+- each artifact in `.sdlc/<TICKET>/` is written only by its owner (the ownership matrix in `artifacts.md`); the verifier changes only pre-deploy checkboxes in `plan.md`, the implementer does not touch a task's frontmatter, the orchestrator only adds "rejected" marks to a review report;
+- the explorer, the reviewer and the verifier do not change code (the verifier may create temporary files);
+- no task is created before the plan is approved, and no commit, push or PR is made before preflight and the latest review have passed;
+- no `git add -A`, `-u`, `.` or `git commit -a`, and nothing under `.sdlc/` is staged;
+- an `sdlc-*` subagent is launched only on the ticket branch and without a `model` override;
+- commit, PR and issue texts that look like account IDs, ARNs, private IPs, keys or tokens need the developer's confirmation.
+
+The hook does nothing in a repository without `.sdlc/`; the ticket gates apply only on a ticket branch (`<type>/<TICKET>-<slug>`) whose `.sdlc/<TICKET>/` exists. `SDLC_HOOKS=off` in the environment turns it off. An error in the hook never blocks a tool call. Copilot and `AGENTS.md` have no hooks and follow the same rules from the text.
+
 Every artifact keeps a "Side findings" section, and before the commit the orchestrator shows the developer a summary of them. Manual steps from the plan are immediately opened as separate issues. The plan's assumptions about the environment are verified with a command before approval, and `artifacts.md` describes how to tell line-ending noise (`core.autocrlf`) from real edits on Windows. Small tickets are not split into many tasks.
 
 ## Lock-файл и конфликты

@@ -2,7 +2,7 @@
   "$schema": "../../schemas/manifest.schema.json",
   "name": "sdlc",
   "description": "SDLC pipeline from a GitHub issue to a pull request: discovery, plan, tasks, TDD implementation, preflight, review, ship, plus language rules picked by file path",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "extends": [
     "developer"
   ],
@@ -40,5 +40,12 @@
     "rules/python-testing.md",
     "rules/python-lambda-testing.md",
     "rules/python-code-review.md"
+  ],
+  "hooks": [
+    {
+      "event": "PreToolUse",
+      "matcher": "Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit|Agent",
+      "script": "hooks/sdlc-hook.mjs"
+    }
   ]
 }

@@ -119,8 +119,9 @@ describe('rules hook', () => {
     install({ cwd, profiles: ['sdlc'], targets: ['claude'] });
     const settings = JSON.parse(read('.claude/settings.json'));
     assert.deepEqual(settings.permissions, userSettings.permissions);
-    assert.equal(settings.hooks.PreToolUse.length, 2);
+    assert.equal(settings.hooks.PreToolUse.length, 3);
     assert.match(settings.hooks.PreToolUse[1].hooks[0].command, /\.ai-bootstrap\/rules\.mjs" --hook$/);
+    assert.match(settings.hooks.PreToolUse[2].hooks[0].command, /\.ai-bootstrap\/hooks\/sdlc-hook\.mjs" PreToolUse$/);
     assert.equal(sync({ cwd }).changes.length, 0, 'hook is not added twice');
 
     uninstall({ cwd, profiles: ['sdlc'] });
@@ -132,6 +133,18 @@ describe('rules hook', () => {
     assert.ok(exists('.claude/settings.json'));
     uninstall({ cwd, profiles: [], all: true });
     assert.deepEqual(fs.readdirSync(cwd), []);
+  });
+
+  it('copies the profile hooks folder for Claude Code only', () => {
+    install({ cwd, profiles: ['sdlc'], targets: ['claude'] });
+    assert.ok(exists('.ai-bootstrap/hooks/sdlc-hook.mjs'));
+    assert.ok(exists('.ai-bootstrap/hooks/lib/guards.mjs'));
+    assert.equal(JSON.parse(read('.claude/settings.json')).hooks.PreToolUse[1].matcher, 'Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit|Agent');
+
+    install({ cwd, profiles: [], targets: ['copilot', 'agents-md'] });
+    assert.ok(!exists('.ai-bootstrap/hooks'));
+    assert.ok(!exists('.claude/settings.json'));
+    assert.ok(exists('.ai-bootstrap/rules.mjs'));
   });
 
   it('is not installed when there are no file-specific rules', () => {

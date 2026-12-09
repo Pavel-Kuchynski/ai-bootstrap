@@ -1,0 +1,174 @@
+// PreToolUse checks of the SDLC pipeline. Each returns a list of { decision: 'deny' | 'ask', reason };
+// an empty list lets the tool call through. The text rules they enforce are in the sdlc skills and agents.
+import fs from 'node:fs';
+import path from 'node:path';
+import { commands, ghCall, gitCall, hasFlag, optionValues } from './shell.mjs';
+import { BRANCH_TICKET, artifactOf, contentAfter, frontmatter, latestReport, readArtifact, relative, status } from './ticket.mjs';
+
+const MAIN = 'main';
+const isSdlc = (agent) => typeof agent === 'string' && agent.startsWith('sdlc-');
+const role = (agent) => (isSdlc(agent) ? agent : MAIN);
+
+// Subagents never change git state (sdlc agents, "Do not switch branches or change git state").
+const GIT_STATE = new Set(['checkout', 'switch', 'reset', 'stash', 'commit', 'rebase', 'merge', 'push', 'pull', 'cherry-pick', 'revert', 'am']);
+const READ_ONLY_STASH = new Set(['list', 'show']);
+
+// Who may write which artifact of .sdlc/<TICKET>/ (artifacts.md, "Who works with which artifacts").
+const OWNERS = [
+  [/^discovery\/code\.md$/, ['sdlc-explorer']],
+  [/^discovery\/issue\.md$/, [MAIN]],
+  [/^plan\.md$/, [MAIN, 'sdlc-verifier']],
+  [/^tasks\/task\d+\.md$/, [MAIN, 'sdlc-implementer']],
+  [/^verification\/preflight\.md$/, ['sdlc-verifier']],
+  [/^verification\/final-report-\d+\.md$/, ['sdlc-reviewer', MAIN]],
+  [/^verification\/post-deploy\.md$/, [MAIN]],
+];
+
+// Agents that change no code: they write only their artifact (the verifier may also create temporary files).
+const NO_CODE = new Set(['sdlc-explorer', 'sdlc-reviewer', 'sdlc-verifier']);
+
+// Text that must not reach a public commit, PR or issue (artifacts.md, "Public repository").
+const EXPOSURE = [
+  ['a 12-digit account ID', /(?<![\w-])\d{12}(?![\w-])/],
+  ['an AWS ARN', /\barn:aws[\w-]*:/],
+  ['a private IP address', /\b(?:10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])|192\.168)\.\d{1,3}\.\d{1,3}\b/],
+  ['an AWS access key', /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/],
+  ['a GitHub token', /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,})/],
+  ['a Slack token', /\bxox[abprs]-[\w-]{10,}/],
+  ['a private key', /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
+];
+
+const OVERRIDE = 'For a deliberate exception, the developer can start Claude Code with SDLC_HOOKS=off.';
+const deny = (reason) => ({ decision: 'deny', reason: `SDLC hook: ${reason} ${OVERRIDE}` });
+const ask = (reason) => ({ decision: 'ask', reason: `SDLC hook: ${reason}` });
+
+export function preToolUse(input, ctx) {
+  const tool = input.tool_name;
+  const toolInput = input.tool_input ?? {};
+  if (tool === 'Bash' || tool === 'PowerShell') return shellChecks(String(toolInput.command ?? ''), ctx);
+  if (['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(tool)) return fileChecks(tool, toolInput, ctx);
+  if (tool === 'Agent' || tool === 'Task') return agentChecks(toolInput, ctx);
+  return [];
+}
+
+function shellChecks(line, ctx) {
+  const found = [];
+  for (const tokens of commands(line)) {
+    const git = gitCall(tokens);
+    const gh = ghCall(tokens);
+    if (git && isSdlc(ctx.agent) && GIT_STATE.has(git.sub) && !(git.sub === 'stash' && READ_ONLY_STASH.has(git.args[0]))) {
+      found.push(deny(`\`git ${git.sub}\` changes git state, and ${ctx.agent} must not do that. If the working copy is not on the ticket branch, stop and report it to the orchestrator.`));
+      continue;
+    }
+    const ships = (git && (git.sub === 'commit' || git.sub === 'push')) || (gh && gh.group === 'pr' && gh.action === 'create');
+    const stages = git && (git.sub === 'add' || (git.sub === 'commit' && hasFlag(git.args, 'a', '--all')));
+    const publishes = (git && git.sub === 'commit') || (gh && ['pr', 'issue'].includes(gh.group) && ['create', 'edit', 'comment'].includes(gh.action));
+    if (!ships && !stages && !publishes) continue;
+    if (!ctx.root || !ctx.ticket) continue;
+    if (ships) found.push(...shipGate(ctx));
+    if (stages) found.push(...stagingGate(git, ctx));
+    if (publishes) found.push(...exposureScan(line, git ? optionValues(git.args, ['-F', '--file']) : optionValues(gh.args, ['-F', '--body-file']), ctx));
+  }
+  return found;
+}
+
+// sdlc-ship, step 1: no commit, push or PR before preflight and the latest review have passed.
+function shipGate({ root, ticket }) {
+  const preflight = status(readArtifact(root, ticket, 'verification/preflight.md'));
+  const review = latestReport(root, ticket);
+  const missing = [
+    preflight !== 'passed' && `verification/preflight.md is ${preflight ?? 'missing'}`,
+    review?.status !== 'passed' && (review ? `verification/final-report-${review.n}.md is ${review.status ?? 'without a status'}` : 'there is no review report'),
+  ].filter(Boolean);
+  return missing.length ? [deny(`ticket ${ticket} is not ready to ship: ${missing.join('; ')}. Finish stages 7 and 8 first.`)] : [];
+}
+
+// sdlc-ship, step 4: stage only the files the tasks changed, never .sdlc/.
+function stagingGate(git, { root, cwd }) {
+  if (git.sub === 'commit') return [deny('`git commit -a` stages every tracked change. Stage the files the tasks changed with `git add <files>`, then commit.')];
+  const paths = git.args.filter((a) => !a.startsWith('-'));
+  const all = hasFlag(git.args, 'A', '--all') || hasFlag(git.args, 'u', '--update') || paths.some((p) => ['.', '*', ':/', './'].includes(p));
+  if (all) return [deny('`git add` with -A, -u, `.` or `*` stages unrelated files. Name the files the tasks changed: `git add <files>`.')];
+  const sdlc = paths.filter((p) => relative(root, cwd, p)?.match(/^\.sdlc(\/|$)/));
+  return sdlc.length ? [deny(`\`${sdlc.join(' ')}\` is under .sdlc/, which is never committed unless the developer asked for it.`)] : [];
+}
+
+// sdlc-ship, step 2: the commit, PR and issue texts are public.
+function exposureScan(line, files, { cwd }) {
+  const texts = [line, ...files.map((f) => (fs.existsSync(path.resolve(cwd, f)) ? fs.readFileSync(path.resolve(cwd, f), 'utf8') : ''))];
+  const hits = EXPOSURE.filter(([, re]) => texts.some((t) => re.test(t))).map(([what]) => what);
+  return hits.length ? [ask(`the text may contain ${hits.join(', ')}. Commits, PRs and issues may be public; check it against "Public repository" in artifacts.md before confirming.`)] : [];
+}
+
+function fileChecks(tool, toolInput, ctx) {
+  const file = toolInput.file_path ?? toolInput.notebook_path;
+  if (!ctx.root || typeof file !== 'string') return [];
+  const abs = path.resolve(ctx.cwd, file);
+  const rel = relative(ctx.root, ctx.cwd, file);
+  const art = artifactOf(rel);
+  const who = role(ctx.agent);
+
+  if (!art) {
+    if (!NO_CODE.has(who) || rel?.startsWith('.sdlc/')) return [];
+    if (who === 'sdlc-verifier' && !fs.existsSync(abs)) return [];
+    return [deny(`${who} does not change code or docs; it writes only its own artifact in .sdlc/. \`${rel ?? file}\` is outside it.`)];
+  }
+
+  const { ticket, artifact } = art;
+  if (artifact.startsWith('tmp/')) return [];
+  const before = fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : null;
+
+  if (/^tasks\/task\d+\.md$/.test(artifact) && before === null) {
+    const plan = status(readArtifact(ctx.root, ticket, 'plan.md'));
+    if (plan !== 'approved') return [deny(`tasks are created only after the plan is approved; .sdlc/${ticket}/plan.md is ${plan ?? 'missing'}.`)];
+  }
+
+  const owners = OWNERS.find(([re]) => re.test(artifact))?.[1];
+  if (!owners) return [];
+  if (!owners.includes(who)) {
+    const by = owners.map((o) => (o === MAIN ? 'the orchestrator' : o)).join(' or ');
+    return [deny(`\`${artifact}\` is written only by ${by} (artifacts.md, "Who works with which artifacts"). If its content is wrong, launch its owner again.`)];
+  }
+
+  if (who === 'sdlc-verifier' && artifact === 'plan.md') return checkboxesOnly(before, contentAfter(tool, toolInput, before));
+  if (who === 'sdlc-implementer' && artifact.startsWith('tasks/') && frontmatter(before) !== frontmatter(contentAfter(tool, toolInput, before))) {
+    return [deny('the task frontmatter (`status` included) is set by the orchestrator. Change only the "Result" and "Side findings" sections.')];
+  }
+  if (who === MAIN && artifact.startsWith('verification/final-report-')) return rejectedMarksOnly(tool, toolInput);
+  return [];
+}
+
+// The verifier ticks the pre-deploy criteria and changes no other text (sdlc-verifier, step 10).
+function checkboxesOnly(before, after) {
+  const plain = (t) => (t ?? '').replace(/\r\n/g, '\n').replace(/\[[ xX]\]/g, '[ ]');
+  if (plain(before) !== plain(after)) return [deny('the verifier changes only acceptance-criteria checkboxes in plan.md (`[ ]` and `[x]`), never other text.')];
+  const a = (before ?? '').split(/\r?\n/);
+  const b = (after ?? '').split(/\r?\n/);
+  if (a.some((line, i) => line !== b[i] && /post-deploy/i.test(line))) return [deny('post-deploy criteria are ticked by sdlc-postdeploy, not by the verifier.')];
+  return [];
+}
+
+// The orchestrator only adds "rejected: <reason>" marks to a review report (sdlc-review, step 4).
+function rejectedMarksOnly(tool, toolInput) {
+  const edits = tool === 'MultiEdit' ? (toolInput.edits ?? []) : tool === 'Edit' ? [toolInput] : null;
+  const added = (e) => {
+    const at = e.new_string.indexOf(e.old_string);
+    return at < 0 ? null : e.new_string.slice(0, at) + e.new_string.slice(at + e.old_string.length);
+  };
+  const ok = edits?.every((e) => typeof e.new_string === 'string' && typeof e.old_string === 'string' && /rejected/i.test(added(e) ?? ''));
+  return ok ? [] : [deny('a review report is written by sdlc-reviewer; the orchestrator only adds "rejected: <reason>" marks to it. If the report is wrong, launch the reviewer again.')];
+}
+
+function agentChecks(toolInput, ctx) {
+  const type = toolInput.subagent_type;
+  if (!isSdlc(type)) return [];
+  const found = [];
+  if (toolInput.model) found.push(deny(`do not override the model of ${type}: the \`model\` in its agent file decides. Launch it again without \`model\`.`));
+  if (!ctx.root) return found;
+  const branchTicket = ctx.branch.match(BRANCH_TICKET)?.[1];
+  const named = [...String(toolInput.prompt ?? '').matchAll(/\.sdlc[\\/]+(\d+)/g)].map((m) => m[1]);
+  if (!branchTicket) found.push(deny(`the working copy is on \`${ctx.branch || 'a detached HEAD'}\`, not on a ticket branch (<type>/<TICKET>-<slug>). Subagents on the wrong branch work for nothing: find out why the branch changed (\`git reflog\`) before launching ${type}.`));
+  else if (named.length && !named.includes(branchTicket)) found.push(deny(`the brief is for ticket ${[...new Set(named)].join(', ')}, but the branch \`${ctx.branch}\` is ticket ${branchTicket}. Switch to the ticket branch first.`));
+  else if (!fs.existsSync(path.join(ctx.root, '.sdlc', branchTicket))) found.push(deny(`the branch \`${ctx.branch}\` is ticket ${branchTicket}, but .sdlc/${branchTicket}/ does not exist.`));
+  return found;
+}

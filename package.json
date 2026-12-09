@@ -1,6 +1,6 @@
 {
   "name": "@pavel-kuchynski/ai-bootstrap",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Install AI agents, skills and rules into a repository from versioned profiles",
   "type": "module",
   "bin": {
