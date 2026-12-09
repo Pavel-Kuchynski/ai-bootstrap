@@ -1,5 +1,6 @@
 ---
 description: AWS service and external-API conventions for Python Lambda code (boto3, DynamoDB, S3, SQS, Secrets Manager)
+contains: '\b(boto3|botocore|aioboto3|requests|httpx|urllib3|aiohttp)\b'
 paths:
   - "**/*.py"
 ---

@@ -1,5 +1,6 @@
 ---
 description: Unit test conventions for Python AWS Lambda handlers (events, context, boto3 mocks, handler contract)
+contains: '\blambda_handler\b|\bhandler\s*\(|\b(boto3|botocore|moto)\b|Stubber|["'']Records["'']|statusCode'
 paths:
   - "**/test_*.py"
   - "**/*_test.py"
