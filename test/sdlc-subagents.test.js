@@ -151,7 +151,7 @@ describe('reviewer', () => {
   it('gets only the rule names when the texts are too long', async () => {
     const context = (await start('sdlc-reviewer')).hookSpecificOutput.additionalContext;
     assert.match(context, /too long to inject; run rules\.mjs/);
-    assert.match(context, /^src\/a\.py: python; python-aws;/m);
+    assert.match(context, /^src\/a\.py: python; python-naming; python-logging; python-code-review$/m);
     assert.doesNotMatch(context, /Project rules for/);
   });
 

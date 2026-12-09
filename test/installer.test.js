@@ -135,6 +135,18 @@ describe('rules hook', () => {
     assert.deepEqual(fs.readdirSync(cwd), []);
   });
 
+  it('renders a rule with `contains` without a native Claude file and states the condition elsewhere', () => {
+    install({ cwd, profiles: ['sdlc'], targets: TARGET_NAMES });
+    assert.ok(!exists('.claude/rules/python-aws.md'), 'Claude would load it for every .py file');
+    assert.ok(exists('.claude/rules/python.md'));
+    assert.match(read('.github/instructions/python-aws.instructions.md'), /---\n\nApplies only to files whose content matches `\\b\(boto3\|/);
+    assert.match(read('AGENTS.md'), /- `python-aws`: `\*\*\/\*\.py`, content matching `\\b\(boto3/);
+    const index = JSON.parse(read('.ai-bootstrap/rules.json'));
+    assert.equal(index.find((r) => r.name === 'python-aws').contains, '\\b(boto3|botocore|aioboto3|requests|httpx|urllib3|aiohttp)\\b');
+    assert.ok(!('contains' in index.find((r) => r.name === 'python')));
+    assert.equal(JSON.parse(read('.claude/settings.json')).hooks.PreToolUse[0].matcher, 'Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell');
+  });
+
   it('copies the profile hooks folder for Claude Code only', () => {
     install({ cwd, profiles: ['sdlc'], targets: ['claude'] });
     assert.ok(exists('.ai-bootstrap/hooks/sdlc-hook.mjs'));

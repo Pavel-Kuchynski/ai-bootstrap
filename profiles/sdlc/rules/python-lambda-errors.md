@@ -1,5 +1,6 @@
 ---
 description: Error handling and HTTP status mapping for API Gateway Lambda handlers in Python
+contains: 'statusCode|APIGateway'
 paths:
   - "**/*.py"
 ---

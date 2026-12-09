@@ -1,5 +1,6 @@
 ---
 description: Conventions for SQS-triggered Python Lambdas (raise vs return, failure flow, state machine, timeouts)
+contains: '["'']Records["'']|\b(SQS|sqs)\b'
 paths:
   - "**/*.py"
 ---
