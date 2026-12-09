@@ -129,6 +129,15 @@ function loadItem(kind, source, profile) {
   if (!NAME.test(name)) throw new Error(`${where}: name "${name}" must be kebab-case`);
   if (data.name !== undefined && data.name !== name) throw new Error(`${where}: frontmatter name "${data.name}" must match "${name}"`);
   if (kind === 'rules' && data.globs !== undefined) throw new Error(`${where}: frontmatter "globs" was renamed to "paths"`);
+  if (kind === 'rules' && data.contains !== undefined) {
+    if (typeof data.contains !== 'string' || !data.contains) throw new Error(`${where}: frontmatter "contains" must be a regular expression string`);
+    if (data.paths === undefined) throw new Error(`${where}: frontmatter "contains" needs "paths"`);
+    try {
+      new RegExp(data.contains);
+    } catch (error) {
+      throw new Error(`${where}: frontmatter "contains" is not a valid regular expression: ${error.message}`);
+    }
+  }
   if (kind !== 'rules' && !data.description) throw new Error(`${where}: frontmatter "description" is required`);
   return { kind, name, profile, source, meta: data, body, text };
 }

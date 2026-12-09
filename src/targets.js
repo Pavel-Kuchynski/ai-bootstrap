@@ -15,12 +15,14 @@ export const TARGETS = {
     render: ({ agents, skills, rules, hooks, hookFiles }) => [
       ...agents.map((a) => file(`.claude/agents/${a.name}.md`, a.text)),
       ...skills.flatMap((s) => skillFiles('.claude/skills', s)),
-      ...rules.map((r) => file(`.claude/rules/${r.name}.md`, renderFrontmatter({ paths: pathsOf(r) }) + r.body.trimStart())),
+      // A rule with `contains` has no native file: Claude would load it for every path match, while the
+      // hook and rules.mjs also check the content.
+      ...rules.filter((r) => !r.meta.contains).map((r) => file(`.claude/rules/${r.name}.md`, renderFrontmatter({ paths: pathsOf(r) }) + r.body.trimStart())),
       // Native `paths` rules load when Claude works with matching files; the hook also
       // guarantees them right before an edit.
       ...rulesScript(rules),
       ...(rules.some(pathsOf)
-        ? [hook('.claude/settings.json', 'PreToolUse', 'Edit|Write|MultiEdit|NotebookEdit', `node "$CLAUDE_PROJECT_DIR/.ai-bootstrap/rules.mjs" --hook`)]
+        ? [hook('.claude/settings.json', 'PreToolUse', 'Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell', `node "$CLAUDE_PROJECT_DIR/.ai-bootstrap/rules.mjs" --hook`)]
         : []),
       // Profile hooks exist only in Claude Code; the other targets rely on the text instructions.
       ...hookFiles.map((f) => file(`.ai-bootstrap/hooks/${f.rel}`, fs.readFileSync(f.source))),
@@ -40,7 +42,7 @@ export const TARGETS = {
         ...rules.filter(pathsOf).map((r) =>
           file(
             `.github/instructions/${r.name}.instructions.md`,
-            renderFrontmatter({ applyTo: pathsOf(r).join(','), description: r.meta.description }) + r.body.trimStart(),
+            renderFrontmatter({ applyTo: pathsOf(r).join(','), description: r.meta.description }) + containsNote(r) + r.body.trimStart(),
           ),
         ),
         ...(global.length ? [block('.github/copilot-instructions.md', joinRules(global))] : []),
@@ -69,12 +71,17 @@ export function pathsOf(rule) {
   return list.length ? list : undefined;
 }
 
+// Copilot matches only `applyTo` globs, so the content condition is stated in the rule itself.
+function containsNote(rule) {
+  return rule.meta.contains ? `Applies only to files whose content matches \`${rule.meta.contains}\`; ignore it for other files.\n\n` : '';
+}
+
 function joinRules(rules) {
   return rules.map((r) => r.body.trim()).join('\n\n');
 }
 
 function scopedRulesInstruction(rules) {
-  const list = rules.map((r) => `- \`${r.name}\`: ${pathsOf(r).map((g) => `\`${g}\``).join(', ')}${r.meta.description ? ` (${r.meta.description})` : ''}`);
+  const list = rules.map((r) => `- \`${r.name}\`: ${pathsOf(r).map((g) => `\`${g}\``).join(', ')}${r.meta.contains ? `, content matching \`${r.meta.contains}\`` : ''}${r.meta.description ? ` (${r.meta.description})` : ''}`);
   return [
     '## File-specific rules',
     'Some rules apply only to certain files. Before creating or editing files, run',
@@ -88,7 +95,7 @@ function scopedRulesInstruction(rules) {
 function rulesScript(rules) {
   const scoped = rules.filter(pathsOf);
   if (!scoped.length) return [];
-  const index = scoped.map((r) => ({ name: r.name, description: r.meta.description, paths: pathsOf(r), body: r.body.trim() }));
+  const index = scoped.map((r) => ({ name: r.name, description: r.meta.description, paths: pathsOf(r), ...(r.meta.contains ? { contains: r.meta.contains } : {}), body: r.body.trim() }));
   return [file('.ai-bootstrap/rules.mjs', fs.readFileSync(RULES_SCRIPT, 'utf8')), file('.ai-bootstrap/rules.json', `${JSON.stringify(index, null, 2)}\n`)];
 }
 

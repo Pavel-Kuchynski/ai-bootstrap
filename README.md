@@ -113,6 +113,17 @@ paths:
 ---
 ```
 
+A rule can also have `contains`: a regular expression, best in single quotes so backslashes stay as they are. The rule then applies only to matching files whose content matches it, and to files that do not exist yet. The hook judges an edit by the content on disk plus what the edit writes. Copilot matches only `applyTo` globs, so for Copilot the condition is written at the top of the rule text.
+
+```markdown
+---
+description: AWS conventions for Python
+paths:
+  - "**/*.py"
+contains: '\b(boto3|botocore)\b'
+---
+```
+
 The `sdlc` profile ships such rules for TypeScript, JavaScript (including async code that updates the UI), frontend DOM code, CSS and Python, including Python rules for AWS Lambda code (AWS, logging, naming, error handling, SQS, testing, review). The old `globs` field is rejected with an error: rename it to `paths`.
 
 For such rules, `.ai-bootstrap/rules.mjs` and the index `.ai-bootstrap/rules.json` are installed into the repository:
@@ -130,7 +141,7 @@ node .ai-bootstrap/rules.mjs --check                     # rules that match no f
 
 The examples assume the repository root as the current folder. The instructions that ai-bootstrap writes for agents (`AGENTS.md`, `sdlc-implementer`, `sdlc-reviewer`) use a path relative to the current folder, `node "$(git rev-parse --show-cdup).ai-bootstrap/rules.mjs" <file>`, so they work from any subfolder.
 
-- **Claude Code.** A `PreToolUse` hook on `Edit|Write|MultiEdit|NotebookEdit` is added to `.claude/settings.json`. Before an edit, the hook takes the path from `tool_input.file_path` and passes the matching rules to the agent via `additionalContext`. Each rule is passed once per agent: the main conversation and every subagent get it once (subagents share the session ID, so the hook also keys on `agent_id`). An error in the hook does not block the edit. The rest of `settings.json` is not changed: ai-bootstrap's own hook is found by the `.ai-bootstrap/` path in its command.
+- **Claude Code.** A `PreToolUse` hook on `Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell` is added to `.claude/settings.json`. Before an edit, the hook takes the path from `tool_input.file_path` and passes the matching rules to the agent via `additionalContext`. Each rule is passed once per agent: the main conversation and every subagent get it once (subagents share the session ID, so the hook also keys on `agent_id`). Claude Code shows a hook's context inline only up to 10,000 characters and saves a longer one to a file, so rules above about 9,500 characters are not passed: the hook denies the first edit and names the `rules.mjs <file>` command, whose output arrives in full. When the agent runs `rules.mjs` with files (the hook sees the shell command), those rules count as passed, so an agent that reads them first, as the SDLC agents do, gets them once and is never denied. An error in the hook does not block the edit. A rule with `contains` gets no native `.claude/rules/` file, because Claude would load it for every path match. The rest of `settings.json` is not changed: ai-bootstrap's own hook is found by the `.ai-bootstrap/` path in its command.
 - **CodeMie, Codex, etc. (AGENTS.md).** Per-file rules are not inserted into `AGENTS.md`. Instead, it contains an instruction to call the script before editing, plus a list of rules with their globs.
 - **Copilot** applies `applyTo` itself. The script is installed too, so agents that look rules up by file path can call it.
 - **SDLC agents.** `sdlc-implementer` and `sdlc-reviewer` must run the script for the files they create, change or review and follow its output. They stop and report if the script is missing. The implementer records the `--names` output in the task's "Rules applied"; the verifier compares it with the script through the preflight fact sheet and never reads the rule texts.
@@ -196,7 +207,7 @@ profiles/
     hooks/               # Claude Code hook scripts (manifest "hooks"), copied with helpers to .ai-bootstrap/hooks/
     agents/scripts/      # scripts for agents; sdlc/agents/scripts/rules.mjs (rule lookup by file path) is copied into the target repository
     skills/<name>/SKILL.md (+ any auxiliary skill files, e.g. sdlc-preflight/facts.mjs, the verifier's fact sheet)
-    rules/<name>.md      # rules (frontmatter: description, paths — optional list of globs)
+    rules/<name>.md      # rules (frontmatter: description, paths — optional list of globs, contains — optional content regex)
 schemas/manifest.schema.json
 src/                     # CLI and installer, no external dependencies
 test/
