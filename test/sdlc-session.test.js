@@ -152,7 +152,7 @@ describe('commit gate for side findings', () => {
 
   it('allows it once every finding has a decision row', async () => {
     write('.sdlc/42/plan.md', doc('approved', '## Process notes\n| docs mention the old flag | issue | #51 |\n'));
-    assert.equal(await commit(), null);
+    assert.equal((await commit()).hookSpecificOutput.permissionDecision, 'ask', 'only the confirmation is left');
   });
 });
 

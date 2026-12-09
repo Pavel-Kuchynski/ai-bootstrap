@@ -71,7 +71,7 @@ async function shellChecks(line, ctx) {
     const closes = gh && gh.group === 'issue' && gh.action === 'close';
     if (!ships && !stages && !publishes && !closes) continue;
     if (!ctx.root || !ctx.ticket) continue;
-    if (ships) found.push(...shipGate(ctx));
+    if (ships) found.push(...shipGate(ctx), shipConfirmation(git, gh, ctx.ticket));
     if (git?.sub === 'commit') found.push(...(await findingsGate(ctx)));
     if (stages) found.push(...stagingGate(git, ctx));
     if (publishes) found.push(...exposureScan(line, git ? optionValues(git.args, ['-F', '--file']) : optionValues(gh.args, ['-F', '--body-file']), ctx));
@@ -106,6 +106,13 @@ function shipGate({ root, ticket }) {
     review?.status !== 'passed' && (review ? `verification/final-report-${review.n}.md is ${review.status ?? 'without a status'}` : 'there is no review report'),
   ].filter(Boolean);
   return missing.length ? [deny(`ticket ${ticket} is not ready to ship: ${missing.join('; ')}. Finish stages 7 and 8 first.`)] : [];
+}
+
+// sdlc skill, step 5: the commit, the push and the PR wait for the developer's confirmation, so the
+// permission prompt asks them.
+function shipConfirmation(git, gh, ticket) {
+  const what = git ? `\`git ${git.sub}\`` : '`gh pr create`';
+  return ask(`${what} for ticket ${ticket}. Allow only if you have seen the summary (changed files, test results, review report, commit and PR texts) and want it published.`);
 }
 
 // sdlc-ship, step 4: stage only the files the tasks changed, never .sdlc/.
@@ -156,6 +163,10 @@ function fileChecks(tool, toolInput, ctx) {
     return [deny(`\`${artifact}\` is written only by ${by} (artifacts.md, "Who works with which artifacts"). If its content is wrong, launch its owner again.`)];
   }
 
+  // sdlc-plan-review, step 6: only the developer approves the plan, so the permission prompt asks them.
+  if (artifact === 'plan.md' && status(before) !== 'approved' && status(contentAfter(tool, toolInput, before)) === 'approved') {
+    return [ask(`approve the plan of ticket ${ticket}? This sets \`status: approved\` in .sdlc/${ticket}/plan.md. Allow only if you have seen the final plan and want work to start.`)];
+  }
   if (who === 'sdlc-verifier' && artifact === 'plan.md') return checkboxesOnly(before, contentAfter(tool, toolInput, before));
   if (who === 'sdlc-implementer' && artifact.startsWith('tasks/') && frontmatter(before) !== frontmatter(contentAfter(tool, toolInput, before))) {
     return [deny('the task frontmatter (`status` included) is set by the orchestrator. Change only the "Result" and "Side findings" sections.')];

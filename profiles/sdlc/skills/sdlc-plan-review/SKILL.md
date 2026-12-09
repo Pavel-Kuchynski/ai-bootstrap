@@ -23,7 +23,7 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
 3. After each batch of answers, fix `plan.md`: put the decisions into the right sections and remove closed questions from "Open questions".
 4. **Contradiction check.** After the last answer, read the plan from top to bottom before showing it: no closed question is still mentioned; "Out of scope", "Solution", "Acceptance criteria" and "Risks" agree with every decision made in the discussion; every decision is in the right section; every acceptance criterion can still be met by the "Changes" list after the decisions (a decision that removes a use, a file or a branch often leaves a criterion that still names it). Fix what disagrees.
 5. When no questions are left, show the final plan briefly (goal, changes, acceptance criteria) and ask directly: "Do you approve the plan?" Ask this question in a separate message, after the last edits to the plan: the developer must approve the version they saw.
-6. Only after an explicit "yes" to exactly this question, set `status: approved` and add to the end of the plan:
+6. Only after an explicit "yes" to exactly this question, set `status: approved` and add to the end of the plan (in Claude Code a hook also shows the developer a permission prompt for this edit; if they refuse it, the plan stays a draft):
 
    ```markdown
    ## Approval

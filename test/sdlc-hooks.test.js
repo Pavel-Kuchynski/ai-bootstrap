@@ -95,7 +95,9 @@ describe('sdlc hook: ship gate', () => {
     write('.sdlc/42/verification/final-report-2.md', doc('changes-requested'));
     assert.match((await bash('git commit -m x')).reason, /final-report-2\.md is changes-requested/);
     write('.sdlc/42/verification/final-report-3.md', doc('passed'));
-    assert.equal((await bash('git commit -m x')).decision, null);
+    const ready = await bash('git commit -m x');
+    assert.equal(ready.decision, 'ask', 'the developer confirms the commit');
+    assert.match(ready.reason, /`git commit` for ticket 42. Allow only if you have seen the summary/);
   });
 });
 

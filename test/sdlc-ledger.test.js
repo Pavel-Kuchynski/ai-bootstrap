@@ -102,6 +102,14 @@ describe('hook gates', () => {
     assert.match(out.permissionDecisionReason, /written only by sdlc-implement\/run\.mjs/);
   });
 
+  it('asks the developer when the plan is marked approved', async () => {
+    write('.sdlc/42/plan.md', doc('draft', '## Goal\nExport.\n'));
+    const approve = (await pre('Edit', { file_path: path.join(root, '.sdlc/42/plan.md'), old_string: 'status: draft', new_string: 'status: approved' })).hookSpecificOutput;
+    assert.equal(approve.permissionDecision, 'ask');
+    assert.match(approve.permissionDecisionReason, /approve the plan of ticket 42\?/);
+    assert.equal(await pre('Edit', { file_path: path.join(root, '.sdlc/42/plan.md'), old_string: 'Export.', new_string: 'Export as CSV.' }), null, 'other edits of a draft');
+  });
+
   it('does not ask for edits of an approved plan', async () => {
     assert.equal(await pre('Edit', { file_path: path.join(root, '.sdlc/42/plan.md'), old_string: '- [ ] works', new_string: '- [x] works' }), null);
   });
