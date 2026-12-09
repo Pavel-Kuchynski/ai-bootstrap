@@ -56,6 +56,16 @@
       "event": "SubagentStop",
       "matcher": "sdlc-implementer|sdlc-verifier|sdlc-reviewer",
       "script": "hooks/sdlc-hook.mjs"
+    },
+    {
+      "event": "SessionStart",
+      "matcher": "",
+      "script": "hooks/sdlc-hook.mjs"
+    },
+    {
+      "event": "UserPromptSubmit",
+      "matcher": "",
+      "script": "hooks/sdlc-hook.mjs"
     }
   ]
 }

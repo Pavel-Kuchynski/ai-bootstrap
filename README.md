@@ -186,7 +186,14 @@ The same script also checks the subagents' output, so the orchestrator does not 
 - `SubagentStart` gives `sdlc-reviewer` the changed files, the report number to write and the `rules.mjs` output (only the rule names when the texts exceed 9,000 characters);
 - `SubagentStop` sends the verifier and the reviewer back, at most twice per run, while their report is missing, left over from an earlier run, lacks a section, or has a status that contradicts its items (`passed` with unchecked items or open major comments, `changes-requested` with only minor ones).
 
-The counters and start times live in `.sdlc/<TICKET>/tmp/hook-state.json`. The hook does nothing in a repository without `.sdlc/`; the ticket gates apply only on a ticket branch (`<type>/<TICKET>-<slug>`) whose `.sdlc/<TICKET>/` exists. `SDLC_HOOKS=off` in the environment turns it off. An error in the hook never blocks a tool call. Copilot and `AGENTS.md` have no hooks and follow the same rules from the text.
+The counters and start times live in `.sdlc/<TICKET>/tmp/hook-state.json`. For the orchestrator, the hook also:
+
+- reports the environment at `SessionStart`, on a ticket branch or with `.sdlc/` present: the branch and ticket, whether `.sdlc/` is ignored, whether `gh` is found and authenticated, `core.autocrlf` and the `.gitattributes` eol rules. When `gh` is only at its Windows install path, its folder is added to PATH for Bash through `CLAUDE_ENV_FILE`;
+- adds the ticket's status line to each of the developer's prompts (`UserPromptSubmit`, not on subagent notifications), from `skills/sdlc/status.mjs`;
+- denies `git commit` while the artifacts hold more side findings than the plan's "Process notes" have decision rows;
+- reminds the agent to remove the `in-progress` label when it closes the issue.
+
+`node <settings>/skills/sdlc/status.mjs [<TICKET>] [--findings]` prints the same status line and the side findings for any assistant; the ticket defaults to the one in the branch name. The hook does nothing in a repository without `.sdlc/`; the ticket gates apply only on a ticket branch (`<type>/<TICKET>-<slug>`) whose `.sdlc/<TICKET>/` exists. `SDLC_HOOKS=off` in the environment turns it off. An error in the hook never blocks a tool call. Copilot and `AGENTS.md` have no hooks and follow the same rules from the text.
 
 Every artifact keeps a "Side findings" section, and before the commit the orchestrator shows the developer a summary of them. Manual steps from the plan are immediately opened as separate issues. The plan's assumptions about the environment are verified with a command before approval, and `artifacts.md` describes how to tell line-ending noise (`core.autocrlf`) from real edits on Windows. Small tickets are not split into many tasks.
 
@@ -206,7 +213,7 @@ profiles/
     agents/<name>.md     # subagents (frontmatter: name, description, tools, model)
     hooks/               # Claude Code hook scripts (manifest "hooks"), copied with helpers to .ai-bootstrap/hooks/
     agents/scripts/      # scripts for agents; sdlc/agents/scripts/rules.mjs (rule lookup by file path) is copied into the target repository
-    skills/<name>/SKILL.md (+ any auxiliary skill files, e.g. sdlc-preflight/facts.mjs, the verifier's fact sheet)
+    skills/<name>/SKILL.md (+ any auxiliary skill files, e.g. sdlc-preflight/facts.mjs, the verifier's fact sheet, and sdlc/status.mjs, the ticket status)
     rules/<name>.md      # rules (frontmatter: description, paths — optional list of globs, contains — optional content regex)
 schemas/manifest.schema.json
 src/                     # CLI and installer, no external dependencies
