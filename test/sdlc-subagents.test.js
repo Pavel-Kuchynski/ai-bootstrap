@@ -25,6 +25,9 @@ const start = (agent_type, agent_id = `${agent_type}-1`) => event('SubagentStart
 const task = (status, { tests = '- `test_a.py`: export returns rows', result = '' } = {}) =>
   `---\nticket: 42\ntask: 1\nstatus: ${status}\ndepends_on: []\n---\n\n# Task 1: export\n\n## What to do\nAdd export.\n\n## Tests (written first)\n${tests}\n\n## Done when\n- [ ] works\n\n## Result\n${result}\n\n## Side findings\nnone\n`;
 const runs = '- Red: `pytest test_a.py` - 1 failed: NameError\n- Green: `pytest test_a.py` - 1 passed\n- Subset: `pytest` - 4 passed\n- Lint: `ruff check src` - clean\n';
+// The run.mjs records behind `runs`, so the ledger backs every recorded run.
+const ledger = (entries) => write('.sdlc/42/ledger.jsonl', entries.map(([kind, exit]) => `${JSON.stringify({ ts: '2026-12-09T00:00:00Z', task: 1, kind, command: 'pytest', exit, last: '' })}\n`).join(''));
+const allRuns = () => ledger([['Red', 1], ['Green', 0], ['Subset', 0], ['Lint', 0]]);
 const fullResult = () => `Changed \`src/a.py\`.\n\nRules applied (from rules.mjs --names):\n- ${names('src/a.py')}\n\nTest runs:\n${runs}`;
 
 beforeEach(async () => {
@@ -72,6 +75,7 @@ describe('implementer stop', () => {
 
   it('does not ask for Red and Green when the task adds no test', async () => {
     write('.sdlc/42/tasks/task1.md', task('in-progress', { tests: 'none', result: fullResult().replace(/- (Red|Green):.*\n/g, '') }));
+    ledger([['Subset', 0], ['Lint', 0]]);
     assert.equal(await stop('sdlc-implementer'), null);
   });
 
@@ -82,7 +86,15 @@ describe('implementer stop', () => {
 
   it('lets a complete task through', async () => {
     write('.sdlc/42/tasks/task1.md', task('in-progress', { result: fullResult() }));
+    allRuns();
     assert.equal(await stop('sdlc-implementer'), null);
+  });
+
+  it('sends it back when the ledger does not back the recorded runs', async () => {
+    write('.sdlc/42/tasks/task1.md', task('in-progress', { result: fullResult() }));
+    ledger([['Red', 0], ['Green', 0]]);
+    const { reason } = await stop('sdlc-implementer');
+    assert.match(reason, /the ledger does not have \(Red is recorded, but every Red run through run\.mjs passed; Subset is recorded, but run\.mjs has no Subset run for this task; Lint is recorded/);
   });
 
   it('does nothing when no task is in progress', async () => {

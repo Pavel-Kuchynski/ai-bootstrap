@@ -27,6 +27,11 @@ describe('facts parsers', () => {
     assert.deepEqual(testRuns(result), { Red: 1, Green: 1, Subset: 2, Lint: 0 });
   });
 
+  it('testRuns does not count a line that says the check does not exist', () => {
+    const result = '- Lint: none, no linter is configured\n- Lint: `not configured`\n- Subset: n/a (docs only)\n- Lint: `ruff check src` - clean';
+    assert.deepEqual(testRuns(result), { Red: 0, Green: 0, Subset: 0, Lint: 1 });
+  });
+
   it('rulesApplied reads the list under "Rules applied" until the next non-list line', () => {
     const result = 'Rules applied (from `rules.mjs --names`):\n- `src/a.py`: python; Python-Logging\n- docs/x.md: none\n\nTest runs:\n- Red: x - 1 failed';
     assert.deepEqual([...rulesApplied(result)], [

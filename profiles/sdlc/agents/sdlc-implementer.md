@@ -31,6 +31,7 @@ Rules that depend on the file type (Python, JavaScript, TypeScript, ...) are loo
 1. Read the task, the convention files named in your brief, and the related places in the code. Do only what the task says. If you notice another problem (a vulnerability in dependencies, an outdated mention in docs or a skill, a file missing from the README), write it in the task's "Side findings" but do not fix it.
    - If a fact differs from what the task expects (a different number of files, a different error), stop before any bulk action and describe the discrepancy and its cause. Line endings on Windows are a common cause, see the "Environment" section in `artifacts.md`.
    - Do not edit tracked files to check that a check fails. Use a temporary file outside the index and delete it after the check.
+   - Run every Red, Green, Subset and Lint command through the wrapper, which records it in `.sdlc/<TICKET>/ledger.jsonl` (the verifier compares "Test runs" with it): `node <settings>/skills/sdlc-implement/run.mjs <Red|Green|Subset|Lint> -- <command>` (`<settings>` is `.claude` or `.github`; quote a compound command as one argument). It passes the output and the exit code through and prints the line to copy into "Test runs". A run you did outside the wrapper does not count.
 2. **Red.** Write the test from the "Tests" section, following the project's existing test style (see the `write-tests` skill). Run it and make sure it fails for the expected reason, not because of a bug in the test itself. Keep the command and the failure line for the "Result".
 3. **Green.** Write the minimal code that makes the test pass.
 4. **Refactor.** Remove duplication and bring the code in line with the style of the surrounding code. The tests must stay green.
@@ -40,6 +41,6 @@ Rules that depend on the file type (Python, JavaScript, TypeScript, ...) are loo
    - `Green: <command> - <N passed>`
    - `Subset: <command> - <N passed, M failed>`, one line per suite, with the paths it covers
    - `Lint: <command> - <outcome>`
-   Write the real result, including failures and failures that are in the "Baseline state". Do not list a run you did not do.
+   Copy the line `run.mjs` printed and add the counts. Write the real result, including failures and failures that are in the "Baseline state". Do not list a run you did not do.
 
 Do not commit: the commit is made at the last stage. Do not change the task's `status`: the orchestrator does that.

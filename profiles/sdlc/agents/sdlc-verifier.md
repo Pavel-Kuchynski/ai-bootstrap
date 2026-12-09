@@ -32,7 +32,8 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
    - a changed file of the task is under a suite in the "Test suites" map of `discovery/code.md` and no `Subset` run covers that suite (every suite, if the task changed a shared path);
    - the linter is configured and there is no `Lint` run for the changed files;
    - a recorded run failed and the failure is not in the "Baseline state" of `discovery/code.md` (mark baseline failures as pre-existing, not as failed tasks);
-   - a run is described without its command or outcome ("tests pass").
+   - a run is described without its command or outcome ("tests pass");
+   - the fact sheet lists the run under "Runs without ledger evidence": the task records a kind of run that `run.mjs` never recorded for it, a Red that never failed or a Green that never passed.
    A change no suite covers (infra config, docs) needs the check its task names, recorded the same way.
    If a criterion claims that a check fails on bad input (a linter, a formatter, a test, a CI step), reproduce it yourself: a temporary file outside the index, a run, then delete the file. Do this only for a criterion that makes such a claim; do not add mutation checks of your own. The executor's report about this does not count as confirmation. If it cannot be reproduced locally (for example, a real CI is needed), move the criterion to "Post-deploy".
    If `git status` shows modified files while `git diff --stat` is empty, that is line-ending noise, not extra changes (see the "Environment" section in `artifacts.md`).

@@ -106,6 +106,10 @@ async function implementerProblems(facts, root, ticket, task) {
     problems.push(`the task adds a test, but "Test runs" has no ${!task.runs.Red ? 'Red' : 'Green'} run. Record only runs you did: run it now`);
   }
   const f = await facts.collect(root, ticket);
+  const evidence = f.tasks.find((t) => t.n === task.n)?.evidence ?? [];
+  if (evidence.length) {
+    problems.push(`"Test runs" claims runs the ledger does not have (${evidence.join('; ')}). Run each through \`node <settings>/skills/sdlc-implement/run.mjs <Red|Green|Subset|Lint> -- <command>\` and record the line it prints`);
+  }
   const gaps = (f.gaps ?? []).filter((g) => g.task === task.n || g.task === null);
   if (gaps.length) {
     problems.push(`"Rules applied" does not match \`rules.mjs --names\` (copy its output for every file you changed):\n${gaps.map((g) => `  ${facts.gapLine(g)}`).join('\n')}`);
