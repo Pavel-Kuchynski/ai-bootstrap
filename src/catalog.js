@@ -6,6 +6,9 @@ import { parseFrontmatter } from './frontmatter.js';
 export const PACKAGE_ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const PROFILES_DIR = path.join(PACKAGE_ROOT, 'profiles');
 export const KINDS = ['agents', 'skills', 'rules'];
+// Claude Code hook events a profile may register a script for.
+export const HOOK_EVENTS = ['PreToolUse', 'PostToolUse', 'SubagentStart', 'SubagentStop', 'SessionStart', 'UserPromptSubmit', 'Stop'];
+const HOOK_SCRIPT = /^hooks\/[\w./-]+\.mjs$/;
 
 const NAME = /^[a-z0-9][a-z0-9-]*$/;
 
@@ -28,7 +31,7 @@ export function loadManifest(name, dir = PROFILES_DIR) {
   }
   const errors = validateManifest(manifest, name);
   if (errors.length) throw new Error(`profile "${name}": ${errors.join('; ')}`);
-  return { extends: [], agents: [], skills: [], rules: [], ...manifest, dir: path.dirname(file) };
+  return { extends: [], agents: [], skills: [], rules: [], hooks: [], ...manifest, dir: path.dirname(file) };
 }
 
 function validateManifest(m, dirName) {
@@ -40,6 +43,15 @@ function validateManifest(m, dirName) {
     if (m[key] !== undefined && !(Array.isArray(m[key]) && m[key].every((v) => typeof v === 'string'))) {
       errors.push(`"${key}" must be an array of strings`);
     }
+  }
+  if (m.hooks !== undefined) {
+    if (!Array.isArray(m.hooks)) errors.push('"hooks" must be an array');
+    else
+      m.hooks.forEach((h, i) => {
+        if (!HOOK_EVENTS.includes(h?.event)) errors.push(`"hooks[${i}].event" must be one of ${HOOK_EVENTS.join(', ')}`);
+        if (h?.matcher !== undefined && typeof h.matcher !== 'string') errors.push(`"hooks[${i}].matcher" must be a string`);
+        if (typeof h?.script !== 'string' || !HOOK_SCRIPT.test(h.script)) errors.push(`"hooks[${i}].script" must be a .mjs path under hooks/`);
+      });
   }
   return errors;
 }
@@ -61,10 +73,18 @@ export function resolveProfiles(names, dir = PROFILES_DIR) {
 }
 
 // Later profiles override same-named items from earlier ones (a child overrides its parent).
+// Hook scripts are copied with the whole hooks/ folder of their profile, so they can import helpers from it.
 export function collectItems(manifests) {
   const maps = Object.fromEntries(KINDS.map((k) => [k, new Map()]));
   const warnings = [];
+  const hooks = new Map();
+  const hookFiles = new Map();
   for (const manifest of manifests) {
+    for (const hook of manifest.hooks) {
+      if (!fs.existsSync(path.join(manifest.dir, hook.script))) throw new Error(`profile "${manifest.name}": hook script ${hook.script} not found`);
+      hooks.set(`${hook.event}:${hook.script}`, { event: hook.event, matcher: hook.matcher ?? '', script: hook.script });
+      for (const rel of walk(path.join(manifest.dir, 'hooks'))) hookFiles.set(rel, path.join(manifest.dir, 'hooks', rel));
+    }
     for (const kind of KINDS) {
       for (const rel of manifest[kind]) {
         const item = loadItem(kind, path.resolve(manifest.dir, rel), manifest.name);
@@ -74,7 +94,20 @@ export function collectItems(manifests) {
       }
     }
   }
-  return { ...Object.fromEntries(KINDS.map((k) => [k, [...maps[k].values()]])), warnings };
+  return {
+    ...Object.fromEntries(KINDS.map((k) => [k, [...maps[k].values()]])),
+    hooks: [...hooks.values()],
+    hookFiles: [...hookFiles].map(([rel, source]) => ({ rel, source })),
+    warnings,
+  };
+}
+
+export function walk(dir, prefix = '') {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) return walk(path.join(dir, entry.name), rel);
+    return entry.name === '.DS_Store' ? [] : [rel];
+  });
 }
 
 function loadItem(kind, source, profile) {
