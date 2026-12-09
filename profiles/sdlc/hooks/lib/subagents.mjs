@@ -13,15 +13,14 @@ const MAX_RULES_CONTEXT = 9000;
 const PREFLIGHT_SECTIONS = ['Tasks', 'Acceptance criteria', 'Tests', 'Extra changes', 'Post-deploy', 'Side findings'];
 const REPORT_SECTIONS = ['Comments', 'Side findings', 'Summary'];
 
-// facts.mjs is installed with the sdlc-preflight skill; in this package it sits next to the hooks.
-export async function loadFacts(root) {
-  const candidates = [
-    path.join(root, '.claude', 'skills', 'sdlc-preflight', 'facts.mjs'),
-    fileURLToPath(new URL('../../skills/sdlc-preflight/facts.mjs', import.meta.url)),
-  ];
+// A script installed with an sdlc skill (facts.mjs, status.mjs); in this package the skills sit next to the hooks.
+export async function loadSkillScript(root, rel) {
+  const candidates = [path.join(root, '.claude', 'skills', rel), fileURLToPath(new URL(`../../skills/${rel}`, import.meta.url))];
   const script = candidates.find((f) => fs.existsSync(f));
   return script ? import(pathToFileURL(script).href) : null;
 }
+
+export const loadFacts = (root) => loadSkillScript(root, 'sdlc-preflight/facts.mjs');
 
 export async function subagentStart(input, ctx) {
   const { root, ticket } = ctx;

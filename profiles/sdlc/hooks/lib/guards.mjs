@@ -2,7 +2,7 @@
 // an empty list lets the tool call through. The text rules they enforce are in the sdlc skills and agents.
 import fs from 'node:fs';
 import path from 'node:path';
-import { verifierLaunchProblems } from './subagents.mjs';
+import { loadSkillScript, verifierLaunchProblems } from './subagents.mjs';
 import { commands, ghCall, gitCall, hasFlag, optionValues } from './shell.mjs';
 import { BRANCH_TICKET, artifactOf, contentAfter, frontmatter, latestReport, readArtifact, relative, status } from './ticket.mjs';
 
@@ -42,6 +42,8 @@ const EXPOSURE = [
 const OVERRIDE = 'For a deliberate exception, the developer can start Claude Code with SDLC_HOOKS=off.';
 const deny = (reason) => ({ decision: 'deny', reason: `SDLC hook: ${reason} ${OVERRIDE}` });
 const ask = (reason) => ({ decision: 'ask', reason: `SDLC hook: ${reason}` });
+// Lets the call through and adds a reminder to the agent's context.
+const note = (reason) => ({ decision: 'note', reason: `SDLC hook: ${reason}` });
 
 export async function preToolUse(input, ctx) {
   const tool = input.tool_name;
@@ -52,7 +54,7 @@ export async function preToolUse(input, ctx) {
   return [];
 }
 
-function shellChecks(line, ctx) {
+async function shellChecks(line, ctx) {
   const found = [];
   for (const tokens of commands(line)) {
     const git = gitCall(tokens);
@@ -64,13 +66,33 @@ function shellChecks(line, ctx) {
     const ships = (git && (git.sub === 'commit' || git.sub === 'push')) || (gh && gh.group === 'pr' && gh.action === 'create');
     const stages = git && (git.sub === 'add' || (git.sub === 'commit' && hasFlag(git.args, 'a', '--all')));
     const publishes = (git && git.sub === 'commit') || (gh && ['pr', 'issue'].includes(gh.group) && ['create', 'edit', 'comment'].includes(gh.action));
-    if (!ships && !stages && !publishes) continue;
+    const closes = gh && gh.group === 'issue' && gh.action === 'close';
+    if (!ships && !stages && !publishes && !closes) continue;
     if (!ctx.root || !ctx.ticket) continue;
     if (ships) found.push(...shipGate(ctx));
+    if (git?.sub === 'commit') found.push(...(await findingsGate(ctx)));
     if (stages) found.push(...stagingGate(git, ctx));
     if (publishes) found.push(...exposureScan(line, git ? optionValues(git.args, ['-F', '--file']) : optionValues(gh.args, ['-F', '--body-file']), ctx));
+    if (closes && !/--remove-label\s+["']?in-progress/.test(line)) {
+      found.push(note(`after the issue is closed, remove the label added at stage 1: \`gh issue edit ${gh.args.find((a) => /^\d+$/.test(a)) ?? ctx.ticket} --remove-label in-progress\` (sdlc-postdeploy, step 6).`));
+    }
   }
   return found;
+}
+
+// sdlc skill, step 13: every side finding has a decision in "Process notes" before the commit.
+async function findingsGate({ root, ticket }) {
+  const status = await loadSkillScript(root, 'sdlc/status.mjs');
+  if (!status) return [];
+  const findings = status.sideFindings(root, ticket);
+  const decided = status.decisions(readArtifact(root, ticket, 'plan.md')).length;
+  if (findings.length <= decided) return [];
+  const list = findings.slice(0, 10).map((f) => `- ${f.source}: ${f.text.slice(0, 160)}`);
+  return [
+    deny(
+      `ticket ${ticket} has ${findings.length} side findings but ${decided} decision rows in the "Process notes" of plan.md. Show the findings to the developer, record each decision as \`finding | fix here / issue / reject | issue #\`, then commit:\n${list.join('\n')}${findings.length > 10 ? `\n- ... and ${findings.length - 10} more` : ''}\n`,
+    ),
+  ];
 }
 
 // sdlc-ship, step 1: no commit, push or PR before preflight and the latest review have passed.
