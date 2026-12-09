@@ -42,10 +42,10 @@ const EXPOSURE = [
 ];
 
 const OVERRIDE = 'For a deliberate exception, the developer can start Claude Code with SDLC_HOOKS=off.';
-const deny = (reason) => ({ decision: 'deny', reason: `SDLC hook: ${reason} ${OVERRIDE}` });
-const ask = (reason) => ({ decision: 'ask', reason: `SDLC hook: ${reason}` });
+const deny = (check, reason) => ({ check, decision: 'deny', reason: `SDLC hook: ${reason} ${OVERRIDE}` });
+const ask = (check, reason) => ({ check, decision: 'ask', reason: `SDLC hook: ${reason}` });
 // Lets the call through and adds a reminder to the agent's context.
-const note = (reason) => ({ decision: 'note', reason: `SDLC hook: ${reason}` });
+const note = (check, reason) => ({ check, decision: 'note', reason: `SDLC hook: ${reason}` });
 
 export async function preToolUse(input, ctx) {
   const tool = input.tool_name;
@@ -62,7 +62,7 @@ async function shellChecks(line, ctx) {
     const git = gitCall(tokens);
     const gh = ghCall(tokens);
     if (git && isSdlc(ctx.agent) && GIT_STATE.has(git.sub) && !(git.sub === 'stash' && READ_ONLY_STASH.has(git.args[0]))) {
-      found.push(deny(`\`git ${git.sub}\` changes git state, and ${ctx.agent} must not do that. If the working copy is not on the ticket branch, stop and report it to the orchestrator.`));
+      found.push(deny('git-state', `\`git ${git.sub}\` changes git state, and ${ctx.agent} must not do that. If the working copy is not on the ticket branch, stop and report it to the orchestrator.`));
       continue;
     }
     const ships = (git && (git.sub === 'commit' || git.sub === 'push')) || (gh && gh.group === 'pr' && gh.action === 'create');
@@ -76,7 +76,7 @@ async function shellChecks(line, ctx) {
     if (stages) found.push(...stagingGate(git, ctx));
     if (publishes) found.push(...exposureScan(line, git ? optionValues(git.args, ['-F', '--file']) : optionValues(gh.args, ['-F', '--body-file']), ctx));
     if (closes && !/--remove-label\s+["']?in-progress/.test(line)) {
-      found.push(note(`after the issue is closed, remove the label added at stage 1: \`gh issue edit ${gh.args.find((a) => /^\d+$/.test(a)) ?? ctx.ticket} --remove-label in-progress\` (sdlc-postdeploy, step 6).`));
+      found.push(note('close-label', `after the issue is closed, remove the label added at stage 1: \`gh issue edit ${gh.args.find((a) => /^\d+$/.test(a)) ?? ctx.ticket} --remove-label in-progress\` (sdlc-postdeploy, step 6).`));
     }
   }
   return found;
@@ -91,7 +91,7 @@ async function findingsGate({ root, ticket }) {
   if (findings.length <= decided) return [];
   const list = findings.slice(0, 10).map((f) => `- ${f.source}: ${f.text.slice(0, 160)}`);
   return [
-    deny(
+    deny('side-findings',
       `ticket ${ticket} has ${findings.length} side findings but ${decided} decision rows in the "Process notes" of plan.md. Show the findings to the developer, record each decision as \`finding | fix here / issue / reject | issue #\`, then commit:\n${list.join('\n')}${findings.length > 10 ? `\n- ... and ${findings.length - 10} more` : ''}\n`,
     ),
   ];
@@ -105,31 +105,31 @@ function shipGate({ root, ticket }) {
     preflight !== 'passed' && `verification/preflight.md is ${preflight ?? 'missing'}`,
     review?.status !== 'passed' && (review ? `verification/final-report-${review.n}.md is ${review.status ?? 'without a status'}` : 'there is no review report'),
   ].filter(Boolean);
-  return missing.length ? [deny(`ticket ${ticket} is not ready to ship: ${missing.join('; ')}. Finish stages 7 and 8 first.`)] : [];
+  return missing.length ? [deny('ship-gate', `ticket ${ticket} is not ready to ship: ${missing.join('; ')}. Finish stages 7 and 8 first.`)] : [];
 }
 
 // sdlc skill, step 5: the commit, the push and the PR wait for the developer's confirmation, so the
 // permission prompt asks them.
 function shipConfirmation(git, gh, ticket) {
   const what = git ? `\`git ${git.sub}\`` : '`gh pr create`';
-  return ask(`${what} for ticket ${ticket}. Allow only if you have seen the summary (changed files, test results, review report, commit and PR texts) and want it published.`);
+  return ask('ship-confirmation', `${what} for ticket ${ticket}. Allow only if you have seen the summary (changed files, test results, review report, commit and PR texts) and want it published.`);
 }
 
 // sdlc-ship, step 4: stage only the files the tasks changed, never .sdlc/.
 function stagingGate(git, { root, cwd }) {
-  if (git.sub === 'commit') return [deny('`git commit -a` stages every tracked change. Stage the files the tasks changed with `git add <files>`, then commit.')];
+  if (git.sub === 'commit') return [deny('staging', '`git commit -a` stages every tracked change. Stage the files the tasks changed with `git add <files>`, then commit.')];
   const paths = git.args.filter((a) => !a.startsWith('-'));
   const all = hasFlag(git.args, 'A', '--all') || hasFlag(git.args, 'u', '--update') || paths.some((p) => ['.', '*', ':/', './'].includes(p));
-  if (all) return [deny('`git add` with -A, -u, `.` or `*` stages unrelated files. Name the files the tasks changed: `git add <files>`.')];
+  if (all) return [deny('staging', '`git add` with -A, -u, `.` or `*` stages unrelated files. Name the files the tasks changed: `git add <files>`.')];
   const sdlc = paths.filter((p) => relative(root, cwd, p)?.match(/^\.sdlc(\/|$)/));
-  return sdlc.length ? [deny(`\`${sdlc.join(' ')}\` is under .sdlc/, which is never committed unless the developer asked for it.`)] : [];
+  return sdlc.length ? [deny('staging', `\`${sdlc.join(' ')}\` is under .sdlc/, which is never committed unless the developer asked for it.`)] : [];
 }
 
 // sdlc-ship, step 2: the commit, PR and issue texts are public.
 function exposureScan(line, files, { cwd }) {
   const texts = [line, ...files.map((f) => (fs.existsSync(path.resolve(cwd, f)) ? fs.readFileSync(path.resolve(cwd, f), 'utf8') : ''))];
   const hits = EXPOSURE.filter(([, re]) => texts.some((t) => re.test(t))).map(([what]) => what);
-  return hits.length ? [ask(`the text may contain ${hits.join(', ')}. Commits, PRs and issues may be public; check it against "Public repository" in artifacts.md before confirming.`)] : [];
+  return hits.length ? [ask('exposure', `the text may contain ${hits.join(', ')}. Commits, PRs and issues may be public; check it against "Public repository" in artifacts.md before confirming.`)] : [];
 }
 
 function fileChecks(tool, toolInput, ctx) {
@@ -143,7 +143,7 @@ function fileChecks(tool, toolInput, ctx) {
   if (!art) {
     if (!NO_CODE.has(who) || rel?.startsWith('.sdlc/')) return [];
     if (who === 'sdlc-verifier' && !fs.existsSync(abs)) return [];
-    return [deny(`${who} does not change code or docs; it writes only its own artifact in .sdlc/. \`${rel ?? file}\` is outside it.`)];
+    return [deny('no-code', `${who} does not change code or docs; it writes only its own artifact in .sdlc/. \`${rel ?? file}\` is outside it.`)];
   }
 
   const { ticket, artifact } = art;
@@ -152,24 +152,24 @@ function fileChecks(tool, toolInput, ctx) {
 
   if (/^tasks\/task\d+\.md$/.test(artifact) && before === null) {
     const plan = status(readArtifact(ctx.root, ticket, 'plan.md'));
-    if (plan !== 'approved') return [deny(`tasks are created only after the plan is approved; .sdlc/${ticket}/plan.md is ${plan ?? 'missing'}.`)];
+    if (plan !== 'approved') return [deny('tasks-before-approval', `tasks are created only after the plan is approved; .sdlc/${ticket}/plan.md is ${plan ?? 'missing'}.`)];
   }
 
   const owners = OWNERS.find(([re]) => re.test(artifact))?.[1];
   if (!owners) return [];
-  if (!owners.length) return [deny(`\`${artifact}\` is the record of real test runs and is written only by sdlc-implement/run.mjs. Run the command through it instead.`)];
+  if (!owners.length) return [deny('ledger', `\`${artifact}\` is the record of real test runs and is written only by sdlc-implement/run.mjs. Run the command through it instead.`)];
   if (!owners.includes(who)) {
     const by = owners.map((o) => (o === MAIN ? 'the orchestrator' : o)).join(' or ');
-    return [deny(`\`${artifact}\` is written only by ${by} (artifacts.md, "Who works with which artifacts"). If its content is wrong, launch its owner again.`)];
+    return [deny('ownership', `\`${artifact}\` is written only by ${by} (artifacts.md, "Who works with which artifacts"). If its content is wrong, launch its owner again.`)];
   }
 
   // sdlc-plan-review, step 6: only the developer approves the plan, so the permission prompt asks them.
   if (artifact === 'plan.md' && status(before) !== 'approved' && status(contentAfter(tool, toolInput, before)) === 'approved') {
-    return [ask(`approve the plan of ticket ${ticket}? This sets \`status: approved\` in .sdlc/${ticket}/plan.md. Allow only if you have seen the final plan and want work to start.`)];
+    return [ask('plan-approval', `approve the plan of ticket ${ticket}? This sets \`status: approved\` in .sdlc/${ticket}/plan.md. Allow only if you have seen the final plan and want work to start.`)];
   }
   if (who === 'sdlc-verifier' && artifact === 'plan.md') return checkboxesOnly(before, contentAfter(tool, toolInput, before));
   if (who === 'sdlc-implementer' && artifact.startsWith('tasks/') && frontmatter(before) !== frontmatter(contentAfter(tool, toolInput, before))) {
-    return [deny('the task frontmatter (`status` included) is set by the orchestrator. Change only the "Result" and "Side findings" sections.')];
+    return [deny('task-frontmatter', 'the task frontmatter (`status` included) is set by the orchestrator. Change only the "Result" and "Side findings" sections.')];
   }
   if (who === MAIN && artifact.startsWith('verification/final-report-')) return rejectedMarksOnly(tool, toolInput);
   return [];
@@ -178,10 +178,10 @@ function fileChecks(tool, toolInput, ctx) {
 // The verifier ticks the pre-deploy criteria and changes no other text (sdlc-verifier, step 10).
 function checkboxesOnly(before, after) {
   const plain = (t) => (t ?? '').replace(/\r\n/g, '\n').replace(/\[[ xX]\]/g, '[ ]');
-  if (plain(before) !== plain(after)) return [deny('the verifier changes only acceptance-criteria checkboxes in plan.md (`[ ]` and `[x]`), never other text.')];
+  if (plain(before) !== plain(after)) return [deny('verifier-checkboxes', 'the verifier changes only acceptance-criteria checkboxes in plan.md (`[ ]` and `[x]`), never other text.')];
   const a = (before ?? '').split(/\r?\n/);
   const b = (after ?? '').split(/\r?\n/);
-  if (a.some((line, i) => line !== b[i] && /post-deploy/i.test(line))) return [deny('post-deploy criteria are ticked by sdlc-postdeploy, not by the verifier.')];
+  if (a.some((line, i) => line !== b[i] && /post-deploy/i.test(line))) return [deny('verifier-checkboxes', 'post-deploy criteria are ticked by sdlc-postdeploy, not by the verifier.')];
   return [];
 }
 
@@ -193,23 +193,23 @@ function rejectedMarksOnly(tool, toolInput) {
     return at < 0 ? null : e.new_string.slice(0, at) + e.new_string.slice(at + e.old_string.length);
   };
   const ok = edits?.every((e) => typeof e.new_string === 'string' && typeof e.old_string === 'string' && /rejected/i.test(added(e) ?? ''));
-  return ok ? [] : [deny('a review report is written by sdlc-reviewer; the orchestrator only adds "rejected: <reason>" marks to it. If the report is wrong, launch the reviewer again.')];
+  return ok ? [] : [deny('review-report', 'a review report is written by sdlc-reviewer; the orchestrator only adds "rejected: <reason>" marks to it. If the report is wrong, launch the reviewer again.')];
 }
 
 async function agentChecks(toolInput, ctx) {
   const type = toolInput.subagent_type;
   if (!isSdlc(type)) return [];
   const found = [];
-  if (toolInput.model) found.push(deny(`do not override the model of ${type}: the \`model\` in its agent file decides. Launch it again without \`model\`.`));
+  if (toolInput.model) found.push(deny('model-override', `do not override the model of ${type}: the \`model\` in its agent file decides. Launch it again without \`model\`.`));
   if (!ctx.root) return found;
   const branchTicket = ctx.branch.match(BRANCH_TICKET)?.[1];
   const named = [...String(toolInput.prompt ?? '').matchAll(/\.sdlc[\\/]+(\d+)/g)].map((m) => m[1]);
-  if (!branchTicket) found.push(deny(`the working copy is on \`${ctx.branch || 'a detached HEAD'}\`, not on a ticket branch (<type>/<TICKET>-<slug>). Subagents on the wrong branch work for nothing: find out why the branch changed (\`git reflog\`) before launching ${type}.`));
-  else if (named.length && !named.includes(branchTicket)) found.push(deny(`the brief is for ticket ${[...new Set(named)].join(', ')}, but the branch \`${ctx.branch}\` is ticket ${branchTicket}. Switch to the ticket branch first.`));
-  else if (!fs.existsSync(path.join(ctx.root, '.sdlc', branchTicket))) found.push(deny(`the branch \`${ctx.branch}\` is ticket ${branchTicket}, but .sdlc/${branchTicket}/ does not exist.`));
+  if (!branchTicket) found.push(deny('branch', `the working copy is on \`${ctx.branch || 'a detached HEAD'}\`, not on a ticket branch (<type>/<TICKET>-<slug>). Subagents on the wrong branch work for nothing: find out why the branch changed (\`git reflog\`) before launching ${type}.`));
+  else if (named.length && !named.includes(branchTicket)) found.push(deny('branch', `the brief is for ticket ${[...new Set(named)].join(', ')}, but the branch \`${ctx.branch}\` is ticket ${branchTicket}. Switch to the ticket branch first.`));
+  else if (!fs.existsSync(path.join(ctx.root, '.sdlc', branchTicket))) found.push(deny('branch', `the branch \`${ctx.branch}\` is ticket ${branchTicket}, but .sdlc/${branchTicket}/ does not exist.`));
   else if (type === 'sdlc-verifier') {
     const unfinished = await verifierLaunchProblems(ctx.root, branchTicket);
-    if (unfinished.length) found.push(deny(`preflight would fail: ${unfinished.join('; ')}. Finish the tasks in sdlc-implement (a task is done only with its test runs recorded), then launch the verifier.`));
+    if (unfinished.length) found.push(deny('verifier-launch', `preflight would fail: ${unfinished.join('; ')}. Finish the tasks in sdlc-implement (a task is done only with its test runs recorded), then launch the verifier.`));
   }
   return found;
 }

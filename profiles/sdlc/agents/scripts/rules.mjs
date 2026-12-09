@@ -141,7 +141,25 @@ export const MAX_CONTEXT = 9500;
 // too long for a hook make the first edit wait until the agent has run `rules.mjs <file>`, whose output
 // arrives in full. That run marks the rules as seen, so they are never passed twice.
 function hook(stdin) {
+  const started = Date.now();
   const input = JSON.parse(stdin);
+  const { output, result } = decide(input);
+  if (output) process.stdout.write(JSON.stringify(output));
+  writeLog({ hook: 'rules', event: 'PreToolUse', tool: input.tool_name ?? null, agent: input.agent_type ?? null, ms: Date.now() - started, results: result ? [result] : [] });
+}
+
+// The same hook log as the SDLC hooks (.ai-bootstrap/hooks/lib/log.mjs), kept here because this script is
+// installed for every target: one JSON line per call in .sdlc/hook-log.jsonl when SDLC_HOOKS_LOG is set.
+export function writeLog(entry, env = process.env) {
+  if (!/^(1|true|on|yes)$/i.test(String(env.SDLC_HOOKS_LOG ?? '')) || !fs.existsSync(path.join(ROOT, '.sdlc'))) return;
+  try {
+    fs.appendFileSync(path.join(ROOT, '.sdlc', 'hook-log.jsonl'), `${JSON.stringify({ ts: new Date().toISOString(), ...entry })}\n`);
+  } catch {}
+}
+
+// The hook output and what the log records: rules passed with the edit, an edit denied until the agent has
+// read them, or rules marked as read after a rules.mjs run.
+function decide(input) {
   const cwd = input.cwd ?? process.cwd();
   const toolInput = input.tool_input ?? {};
   const key = [input.session_id ?? 'default', input.agent_id].filter(Boolean).join('-');
@@ -157,26 +175,31 @@ function hook(stdin) {
 
   if (input.tool_name === 'Bash' || input.tool_name === 'PowerShell') {
     const call = filesFromRulesCommand(String(toolInput.command ?? ''), cwd);
-    if (call) markSeen(matchRules(call.files, loadRules(), call.cwd));
-    return;
+    if (!call) return {};
+    const read = matchRules(call.files, loadRules(), call.cwd);
+    markSeen(read);
+    return { result: { check: 'rules', decision: 'mark', rules: read.map((r) => r.name) } };
   }
 
   const files = filesFromHookInput(input);
   const fresh = matchRules(files, loadRules(), cwd, editContent(toolInput)).filter((r) => !(seen ?? []).includes(r.name));
-  if (!fresh.length) return;
+  if (!fresh.length) return {};
+  const names = fresh.map((r) => r.name);
   const shown = files.map((f) => path.relative(ROOT, path.resolve(cwd, f)).split(path.sep).join('/'));
   const text = render(fresh, shown);
   if (text.length <= MAX_CONTEXT) {
     markSeen(fresh);
-    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: text } }));
-    return;
+    return { output: { hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: text } }, result: { check: 'rules', decision: 'context', rules: names, size: text.length } };
   }
   const reason = [
-    `Project rules apply to ${shown.map((f) => `\`${f}\``).join(', ')}: ${fresh.map((r) => r.name).join(', ')}.`,
+    `Project rules apply to ${shown.map((f) => `\`${f}\``).join(', ')}: ${names.join(', ')}.`,
     `They are too long to pass with the edit. Read them first, then repeat the edit:`,
     `node "${slash(path.join(HERE, 'rules.mjs'))}" ${files.map((f) => `"${slash(path.resolve(cwd, f))}"`).join(' ')}`,
   ].join('\n');
-  process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } }));
+  return {
+    output: { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } },
+    result: { check: 'rules', decision: 'deny', rules: names, size: text.length, detail: `rules for ${shown.join(', ')} too long for the hook` },
+  };
 }
 
 // Runs when an agent sees its first rule, so the temp folder is scanned rarely.
@@ -235,6 +258,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       hook(fs.readFileSync(0, 'utf8'));
     } catch (error) {
       console.error(`ai-bootstrap rules hook: ${error.message}`);
+      writeLog({ hook: 'rules', event: 'PreToolUse', error: error.message });
     }
   } else {
     process.exitCode = cli(args);
