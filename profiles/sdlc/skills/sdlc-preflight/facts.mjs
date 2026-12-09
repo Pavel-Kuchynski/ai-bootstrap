@@ -101,12 +101,12 @@ function changedFiles(root, base) {
   return [...new Set(lists.flatMap((l) => l.split('\n').map((f) => f.trim()).filter(Boolean)))].sort();
 }
 
-async function loadRuleMatcher(root) {
+// The rules module installed next to the rule index, or null when the repository has none.
+export async function loadRulesModule(root) {
   const script = path.join(root, '.ai-bootstrap', 'rules.mjs');
   if (!fs.existsSync(script)) return null;
-  const { loadRules, matchRules } = await import(pathToFileURL(script).href);
-  const rules = loadRules();
-  return (file) => matchRules([path.join(root, file)], rules, root).map((r) => r.name);
+  const module = await import(pathToFileURL(script).href);
+  return { ...module, rules: module.loadRules() };
 }
 
 function list(lines) {
@@ -116,23 +116,29 @@ function list(lines) {
 
 const sameNames = (a, b) => a.length === b.length && [...a].sort().every((n, i) => n === [...b].sort()[i]);
 
-export async function facts(root, ticket, requestedBase) {
-  const dir = path.join(root, '.sdlc', ticket);
-  if (!fs.existsSync(dir)) throw new Error(`no ticket folder .sdlc/${ticket}/`);
-  const read = (rel) => (fs.existsSync(path.join(dir, rel)) ? fs.readFileSync(path.join(dir, rel), 'utf8') : '');
-  const plan = read('plan.md');
-  const baseline = section(read('discovery/code.md'), 'Baseline state');
-  const taskDir = path.join(dir, 'tasks');
-  const tasks = (fs.existsSync(taskDir) ? fs.readdirSync(taskDir) : [])
+export function readTasks(root, ticket) {
+  const taskDir = path.join(root, '.sdlc', ticket, 'tasks');
+  return (fs.existsSync(taskDir) ? fs.readdirSync(taskDir) : [])
     .map((f) => f.match(/^task(\d+)\.md$/)?.[1])
     .filter(Boolean)
     .map(Number)
     .sort((a, b) => a - b)
     .map((n) => {
-      const text = read(`tasks/task${n}.md`);
+      const text = fs.readFileSync(path.join(taskDir, `task${n}.md`), 'utf8');
       const result = section(text, 'Result');
-      return { n, text, status: frontmatterStatus(text), runs: testRuns(result), rules: rulesApplied(result) };
+      return { n, text, result, status: frontmatterStatus(text), runs: testRuns(result), rules: rulesApplied(result) };
     });
+}
+
+// The facts as data; the SDLC hooks use it to judge a subagent's work. A rule-name gap has `task` null
+// when no task records the file at all.
+export async function collect(root, ticket, requestedBase) {
+  const dir = path.join(root, '.sdlc', ticket);
+  if (!fs.existsSync(dir)) throw new Error(`no ticket folder .sdlc/${ticket}/`);
+  const read = (rel) => (fs.existsSync(path.join(dir, rel)) ? fs.readFileSync(path.join(dir, rel), 'utf8') : '');
+  const plan = read('plan.md');
+  const baseline = section(read('discovery/code.md'), 'Baseline state');
+  const tasks = readTasks(root, ticket);
 
   const base = resolveBase(root, requestedBase);
   const changed = changedFiles(root, base);
@@ -140,37 +146,55 @@ export async function facts(root, ticket, requestedBase) {
   const ticketFiles = changed.filter((f) => !preExisting.includes(f));
   const unmentioned = ticketFiles.filter((f) => !tasks.some((t) => mentions(t.text, f)));
 
-  const matcher = await loadRuleMatcher(root);
-  const gaps = [];
+  const rulesModule = await loadRulesModule(root);
+  const matcher = rulesModule && ((file) => rulesModule.matchRules([path.join(root, file)], rulesModule.rules, root).map((r) => r.name));
+  const gaps = matcher ? [] : null;
   if (matcher) {
     for (const file of ticketFiles.filter((f) => fs.existsSync(path.join(root, f)))) {
       const expected = matcher(file);
       const records = tasks.filter((t) => t.rules.has(file));
-      const show = (names) => names.join('; ') || 'none';
       if (!records.length) {
-        if (expected.length) gaps.push(`- no task records \`${file}\`: script ${show(expected)}`);
+        if (expected.length) gaps.push({ task: null, file, expected, recorded: null });
         continue;
       }
       for (const t of records) {
-        if (!sameNames(t.rules.get(file), expected)) gaps.push(`- task ${t.n} \`${file}\`: script ${show(expected)}; task ${show(t.rules.get(file))}`);
+        if (!sameNames(t.rules.get(file), expected)) gaps.push({ task: t.n, file, expected, recorded: t.rules.get(file) });
       }
     }
   }
 
-  const c = criteria(plan);
-  const committed = git(root, ['diff', '--shortstat', `${base}...HEAD`]).trim() || 'no committed changes';
-  const uncommitted = git(root, ['diff', '--shortstat', 'HEAD']).trim();
-  const untracked = git(root, ['ls-files', '--others', '--exclude-standard']).split('\n').filter(Boolean).length;
+  return {
+    ticket,
+    base,
+    plan: { status: frontmatterStatus(plan), criteria: criteria(plan) },
+    tasks,
+    ticketFiles,
+    preExisting,
+    unmentioned,
+    gaps,
+    committed: git(root, ['diff', '--shortstat', `${base}...HEAD`]).trim() || 'no committed changes',
+    uncommitted: git(root, ['diff', '--shortstat', 'HEAD']).trim(),
+    untracked: git(root, ['ls-files', '--others', '--exclude-standard']).split('\n').filter(Boolean).length,
+  };
+}
+
+export function gapLine(gap) {
+  const show = (names) => names.join('; ') || 'none';
+  return gap.task === null ? `- no task records \`${gap.file}\`: script ${show(gap.expected)}` : `- task ${gap.task} \`${gap.file}\`: script ${show(gap.expected)}; task ${show(gap.recorded)}`;
+}
+
+export function render(f) {
+  const c = f.plan.criteria;
   return [
-    `# Preflight facts: ticket ${ticket}, base ${base}`,
-    `Plan: status ${frontmatterStatus(plan)}; pre-deploy criteria ${c.preDone} of ${c.pre} checked; post-deploy criteria ${c.post}`,
-    `Diff ${base}...HEAD: ${committed}`,
-    `Uncommitted: ${uncommitted || 'none'}; untracked files: ${untracked}`,
-    `Changed files: ${ticketFiles.length} (plus ${preExisting.length} listed in "Baseline state", not checked)`,
+    `# Preflight facts: ticket ${f.ticket}, base ${f.base}`,
+    `Plan: status ${f.plan.status}; pre-deploy criteria ${c.preDone} of ${c.pre} checked; post-deploy criteria ${c.post}`,
+    `Diff ${f.base}...HEAD: ${f.committed}`,
+    `Uncommitted: ${f.uncommitted || 'none'}; untracked files: ${f.untracked}`,
+    `Changed files: ${f.ticketFiles.length} (plus ${f.preExisting.length} listed in "Baseline state", not checked)`,
     '',
     '## Tasks',
     ...list(
-      tasks.map((t) => {
+      f.tasks.map((t) => {
         const missing = RUN_KINDS.filter((k) => !t.runs[k]);
         const runs = RUN_KINDS.map((k) => `${k} ${t.runs[k]}`).join(', ');
         return `- task ${t.n}: status ${t.status}; runs ${runs}${missing.length ? ` (none: ${missing.join(', ')})` : ''}; rules recorded for ${t.rules.size} files`;
@@ -178,11 +202,15 @@ export async function facts(root, ticket, requestedBase) {
     ),
     '',
     '## Rule-name gaps',
-    ...(matcher ? list(gaps) : ['- not checked: .ai-bootstrap/rules.mjs not found']),
+    ...(f.gaps ? list(f.gaps.map(gapLine)) : ['- not checked: .ai-bootstrap/rules.mjs not found']),
     '',
     '## Changed files no task mentions',
-    ...list(unmentioned.map((f) => `- \`${f}\``)),
+    ...list(f.unmentioned.map((file) => `- \`${file}\``)),
   ].join('\n');
+}
+
+export async function facts(root, ticket, requestedBase) {
+  return render(await collect(root, ticket, requestedBase));
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
