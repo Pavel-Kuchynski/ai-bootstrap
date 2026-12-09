@@ -10,6 +10,7 @@ All artifacts of a ticket live in `.sdlc/<TICKET>/`, where `<TICKET>` is the Git
   tasks/task1.md, task2.md, ...    # stages 5-6: subtasks, status: todo | in-progress | done
   verification/preflight.md        # stage 7: check that the tasks are done
   verification/final-report-N.md   # stage 8: review reports, N = 1, 2, ...
+  ledger.jsonl                     # stage 6: real test runs, appended only by skills/sdlc-implement/run.mjs
   verification/post-deploy.md      # stage 10: check in the real environment after rollout
 ```
 

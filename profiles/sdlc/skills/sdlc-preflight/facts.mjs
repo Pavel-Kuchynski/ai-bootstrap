@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const RUN_KINDS = ['Red', 'Green', 'Subset', 'Lint'];
+export const RUN_KINDS = ['Red', 'Green', 'Subset', 'Lint'];
 const MAX_ITEMS = 15;
 
 // The text under a "## <title>" heading, up to the next heading of level 1 or 2.
@@ -41,12 +41,15 @@ export function normalizePath(p) {
   return p.trim().replace(/^`|`$/g, '').replace(/\\/g, '/').replace(/^\.\//, '');
 }
 
+// A line that says the check does not exist, such as `- Lint: none, no linter is configured`.
+const NOT_RUN = /^[\s*`]*(none|n\/a|not (configured|applicable|run)|no (linter|lint|suite|tests?)\b|skipped)/i;
+
 // Run lines look like `- Red: <command> - <outcome>`; the kind may be bold or in backticks.
 export function testRuns(resultText) {
   const counts = Object.fromEntries(RUN_KINDS.map((k) => [k, 0]));
   for (const line of resultText.split('\n')) {
-    const kind = line.match(/^\s*[-*]\s*[*`]*(Red|Green|Subset|Lint)[*`]*\s*:/i)?.[1];
-    if (kind) counts[RUN_KINDS.find((k) => k.toLowerCase() === kind.toLowerCase())]++;
+    const m = line.match(/^\s*[-*]\s*[*`]*(Red|Green|Subset|Lint)[*`]*\s*:(.*)$/i);
+    if (m && !NOT_RUN.test(m[2])) counts[RUN_KINDS.find((k) => k.toLowerCase() === m[1].toLowerCase())]++;
   }
   return counts;
 }
@@ -116,6 +119,40 @@ function list(lines) {
 
 const sameNames = (a, b) => a.length === b.length && [...a].sort().every((n, i) => n === [...b].sort()[i]);
 
+// The runs sdlc-implement/run.mjs recorded: { ts, task, kind, command, exit, last } per line.
+export function ledgerPath(root, ticket) {
+  return path.join(root, '.sdlc', ticket, 'ledger.jsonl');
+}
+
+export function readLedger(root, ticket) {
+  const file = ledgerPath(root, ticket);
+  if (!fs.existsSync(file)) return [];
+  return fs
+    .readFileSync(file, 'utf8')
+    .split('\n')
+    .filter(Boolean)
+    .flatMap((line) => {
+      try {
+        return [JSON.parse(line)];
+      } catch {
+        return [];
+      }
+    });
+}
+
+// What a task's "Test runs" claim that the ledger does not back: a kind with no run.mjs run for the task,
+// a Red that never failed, a Green that never passed.
+export function runEvidence(task, ledger) {
+  const mine = ledger.filter((e) => e.task === task.n);
+  return RUN_KINDS.filter((kind) => task.runs[kind]).flatMap((kind) => {
+    const runs = mine.filter((e) => e.kind === kind);
+    if (!runs.length) return [`${kind} is recorded, but run.mjs has no ${kind} run for this task`];
+    if (kind === 'Red' && runs.every((e) => e.exit === 0)) return ['Red is recorded, but every Red run through run.mjs passed'];
+    if (kind === 'Green' && runs.every((e) => e.exit !== 0)) return ['Green is recorded, but every Green run through run.mjs failed'];
+    return [];
+  });
+}
+
 export function readTasks(root, ticket) {
   const taskDir = path.join(root, '.sdlc', ticket, 'tasks');
   return (fs.existsSync(taskDir) ? fs.readdirSync(taskDir) : [])
@@ -138,7 +175,8 @@ export async function collect(root, ticket, requestedBase) {
   const read = (rel) => (fs.existsSync(path.join(dir, rel)) ? fs.readFileSync(path.join(dir, rel), 'utf8') : '');
   const plan = read('plan.md');
   const baseline = section(read('discovery/code.md'), 'Baseline state');
-  const tasks = readTasks(root, ticket);
+  const ledger = readLedger(root, ticket);
+  const tasks = readTasks(root, ticket).map((t) => ({ ...t, evidence: runEvidence(t, ledger) }));
 
   const base = resolveBase(root, requestedBase);
   const changed = changedFiles(root, base);
@@ -168,6 +206,7 @@ export async function collect(root, ticket, requestedBase) {
     base,
     plan: { status: frontmatterStatus(plan), criteria: criteria(plan) },
     tasks,
+    ledger: ledger.length,
     ticketFiles,
     preExisting,
     unmentioned,
@@ -200,6 +239,9 @@ export function render(f) {
         return `- task ${t.n}: status ${t.status}; runs ${runs}${missing.length ? ` (none: ${missing.join(', ')})` : ''}; rules recorded for ${t.rules.size} files`;
       }),
     ),
+    '',
+    `## Runs without ledger evidence (${f.ledger} runs in ledger.jsonl)`,
+    ...list(f.tasks.flatMap((t) => t.evidence.map((e) => `- task ${t.n}: ${e}`))),
     '',
     '## Rule-name gaps',
     ...(f.gaps ? list(f.gaps.map(gapLine)) : ['- not checked: .ai-bootstrap/rules.mjs not found']),

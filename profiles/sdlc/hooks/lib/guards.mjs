@@ -23,6 +23,8 @@ const OWNERS = [
   [/^verification\/preflight\.md$/, ['sdlc-verifier']],
   [/^verification\/final-report-\d+\.md$/, ['sdlc-reviewer', MAIN]],
   [/^verification\/post-deploy\.md$/, [MAIN]],
+  // Only sdlc-implement/run.mjs appends to it, through the shell.
+  [/^ledger\.jsonl$/, []],
 ];
 
 // Agents that change no code: they write only their artifact (the verifier may also create temporary files).
@@ -148,6 +150,7 @@ function fileChecks(tool, toolInput, ctx) {
 
   const owners = OWNERS.find(([re]) => re.test(artifact))?.[1];
   if (!owners) return [];
+  if (!owners.length) return [deny(`\`${artifact}\` is the record of real test runs and is written only by sdlc-implement/run.mjs. Run the command through it instead.`)];
   if (!owners.includes(who)) {
     const by = owners.map((o) => (o === MAIN ? 'the orchestrator' : o)).join(' or ');
     return [deny(`\`${artifact}\` is written only by ${by} (artifacts.md, "Who works with which artifacts"). If its content is wrong, launch its owner again.`)];

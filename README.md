@@ -193,6 +193,8 @@ The counters and start times live in `.sdlc/<TICKET>/tmp/hook-state.json`. For t
 - denies `git commit` while the artifacts hold more side findings than the plan's "Process notes" have decision rows;
 - reminds the agent to remove the `in-progress` label when it closes the issue.
 
+Test runs leave evidence: the implementer runs each Red, Green, Subset and Lint command through `node <settings>/skills/sdlc-implement/run.mjs <kind> -- <command>`. It passes the output and the exit code through, runs the command in `$SHELL` (Git Bash on Windows) and appends `{task, kind, command, exit, last line}` to `.sdlc/<TICKET>/ledger.jsonl`. The fact sheet lists "Runs without ledger evidence": a kind of run a task records but `run.mjs` never ran for it, a Red that never failed, a Green that never passed. The verifier treats each as unmet, and in Claude Code `SubagentStop` sends the implementer back for them. Only `run.mjs` writes the ledger: the hook denies edits to it.
+
 `node <settings>/skills/sdlc/status.mjs [<TICKET>] [--findings]` prints the same status line and the side findings for any assistant; the ticket defaults to the one in the branch name. The hook does nothing in a repository without `.sdlc/`; the ticket gates apply only on a ticket branch (`<type>/<TICKET>-<slug>`) whose `.sdlc/<TICKET>/` exists. `SDLC_HOOKS=off` in the environment turns it off. An error in the hook never blocks a tool call. Copilot and `AGENTS.md` have no hooks and follow the same rules from the text.
 
 Every artifact keeps a "Side findings" section, and before the commit the orchestrator shows the developer a summary of them. Manual steps from the plan are immediately opened as separate issues. The plan's assumptions about the environment are verified with a command before approval, and `artifacts.md` describes how to tell line-ending noise (`core.autocrlf`) from real edits on Windows. Small tickets are not split into many tasks.
@@ -213,7 +215,7 @@ profiles/
     agents/<name>.md     # subagents (frontmatter: name, description, tools, model)
     hooks/               # Claude Code hook scripts (manifest "hooks"), copied with helpers to .ai-bootstrap/hooks/
     agents/scripts/      # scripts for agents; sdlc/agents/scripts/rules.mjs (rule lookup by file path) is copied into the target repository
-    skills/<name>/SKILL.md (+ any auxiliary skill files, e.g. sdlc-preflight/facts.mjs, the verifier's fact sheet, and sdlc/status.mjs, the ticket status)
+    skills/<name>/SKILL.md (+ any auxiliary skill files, e.g. sdlc-preflight/facts.mjs, the verifier's fact sheet, sdlc/status.mjs, the ticket status, and sdlc-implement/run.mjs, the test-run recorder)
     rules/<name>.md      # rules (frontmatter: description, paths — optional list of globs, contains — optional content regex)
 schemas/manifest.schema.json
 src/                     # CLI and installer, no external dependencies
