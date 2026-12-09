@@ -46,6 +46,16 @@
       "event": "PreToolUse",
       "matcher": "Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit|Agent",
       "script": "hooks/sdlc-hook.mjs"
+    },
+    {
+      "event": "SubagentStart",
+      "matcher": "sdlc-verifier|sdlc-reviewer",
+      "script": "hooks/sdlc-hook.mjs"
+    },
+    {
+      "event": "SubagentStop",
+      "matcher": "sdlc-implementer|sdlc-verifier|sdlc-reviewer",
+      "script": "hooks/sdlc-hook.mjs"
     }
   ]
 }

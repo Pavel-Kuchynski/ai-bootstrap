@@ -168,7 +168,14 @@ In Claude Code, the profile's `PreToolUse` hook (`.ai-bootstrap/hooks/sdlc-hook.
 - an `sdlc-*` subagent is launched only on the ticket branch and without a `model` override;
 - commit, PR and issue texts that look like account IDs, ARNs, private IPs, keys or tokens need the developer's confirmation.
 
-The hook does nothing in a repository without `.sdlc/`; the ticket gates apply only on a ticket branch (`<type>/<TICKET>-<slug>`) whose `.sdlc/<TICKET>/` exists. `SDLC_HOOKS=off` in the environment turns it off. An error in the hook never blocks a tool call. Copilot and `AGENTS.md` have no hooks and follow the same rules from the text.
+The same script also checks the subagents' output, so the orchestrator does not have to:
+
+- `SubagentStop` sends `sdlc-implementer` back, at most twice per task, while the task in progress has an empty "Result", no recorded test run, no Red or Green run for a task that adds a test, or a "Rules applied" line that differs from `rules.mjs --names`;
+- `PreToolUse` on `Agent` does not launch `sdlc-verifier` while a task is not `done` or records no run; `SubagentStart` gives the verifier the `facts.mjs` fact sheet;
+- `SubagentStart` gives `sdlc-reviewer` the changed files, the report number to write and the `rules.mjs` output (only the rule names when the texts exceed 9,000 characters);
+- `SubagentStop` sends the verifier and the reviewer back, at most twice per run, while their report is missing, left over from an earlier run, lacks a section, or has a status that contradicts its items (`passed` with unchecked items or open major comments, `changes-requested` with only minor ones).
+
+The counters and start times live in `.sdlc/<TICKET>/tmp/hook-state.json`. The hook does nothing in a repository without `.sdlc/`; the ticket gates apply only on a ticket branch (`<type>/<TICKET>-<slug>`) whose `.sdlc/<TICKET>/` exists. `SDLC_HOOKS=off` in the environment turns it off. An error in the hook never blocks a tool call. Copilot and `AGENTS.md` have no hooks and follow the same rules from the text.
 
 Every artifact keeps a "Side findings" section, and before the commit the orchestrator shows the developer a summary of them. Manual steps from the plan are immediately opened as separate issues. The plan's assumptions about the environment are verified with a command before approval, and `artifacts.md` describes how to tell line-ending noise (`core.autocrlf`) from real edits on Windows. Small tickets are not split into many tasks.
 

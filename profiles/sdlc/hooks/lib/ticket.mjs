@@ -77,6 +77,22 @@ export function latestReport(root, ticket) {
   return { n, status: status(readArtifact(root, ticket, `verification/final-report-${n}.md`)) };
 }
 
+// What the hooks remember between events of one ticket: when each subagent started and how often a stop
+// was blocked. It lives in .sdlc/<TICKET>/tmp/, which is never committed.
+export function readState(root, ticket) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(root, '.sdlc', ticket, 'tmp', 'hook-state.json'), 'utf8'));
+  } catch {
+    return { agents: {}, blocks: {} };
+  }
+}
+
+export function writeState(root, ticket, state) {
+  const dir = path.join(root, '.sdlc', ticket, 'tmp');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'hook-state.json'), JSON.stringify(state, null, 2));
+}
+
 // The file content an Edit, MultiEdit or Write would leave, given the current content.
 export function contentAfter(toolName, toolInput, before) {
   if (toolName === 'Write') return toolInput.content ?? '';
