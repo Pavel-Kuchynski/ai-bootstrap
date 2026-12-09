@@ -172,6 +172,14 @@ describe('rules.mjs', () => {
     assert.equal(run(['--hook'], event('docs/a.md')).stdout, '');
   });
 
+  it('gives a subagent the rules the main conversation already saw', () => {
+    const session = `test-${process.pid}-${Date.now()}-sub`;
+    const event = (agent_id) => JSON.stringify({ session_id: session, agent_id, cwd, tool_name: 'Edit', tool_input: { file_path: path.join(cwd, 'src/a.ts') } });
+    assert.match(run(['--hook'], event()).stdout, /## TypeScript/);
+    assert.match(run(['--hook'], event('agent-1')).stdout, /## TypeScript/);
+    assert.equal(run(['--hook'], event('agent-1')).stdout, '');
+  });
+
   it('never fails the edit on bad input', () => {
     const result = run(['--hook'], 'not json');
     assert.equal(result.status, 0);
