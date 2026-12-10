@@ -3,6 +3,7 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { logEnabled } from './log.mjs';
 import { loadSkillScript } from './subagents.mjs';
 import { BRANCH_TICKET, currentBranch } from './ticket.mjs';
 
@@ -54,6 +55,8 @@ export async function sessionStart(input, ctx, env = process.env) {
   const attributes = path.join(root, '.gitattributes');
   const eol = fs.existsSync(attributes) ? fs.readFileSync(attributes, 'utf8').split(/\r?\n/).filter((l) => /\b(eol|text)\b/.test(l) && !l.startsWith('#')) : [];
   lines.push(`- line endings: core.autocrlf=${autocrlf}; .gitattributes: ${eol.length ? eol.map((l) => `\`${l.trim()}\``).join(', ') : 'no eol or text rules'}${autocrlf === 'true' ? ' (CRLF working copy: see "Line endings" in artifacts.md)' : ''}`);
+
+  lines.push(`- hook log: ${logEnabled(env) ? 'on (.sdlc/hook-log.jsonl)' : 'OFF: nothing records which checks fire; restart Claude Code with SDLC_HOOKS_LOG=1 if the developer wants an audit trail of this ticket (tell them once)'}`);
 
   if (ticket && fs.existsSync(path.join(root, '.sdlc', ticket))) {
     const status = await statusLine(root, ticket);

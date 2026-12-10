@@ -40,9 +40,14 @@ afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
 describe('run.mjs arguments', () => {
   it('reads the kind, an optional task and the command after --', () => {
-    assert.deepEqual(parseArgs(['red', '--task', '3', '--', 'pytest', '-q']), { kind: 'Red', task: 3, command: ['pytest', '-q'] });
-    assert.deepEqual(parseArgs(['Lint', '--', 'ruff check src']), { kind: 'Lint', task: null, command: ['ruff check src'] });
+    assert.deepEqual(parseArgs(['red', '--task', '3', '--', 'pytest', '-q']), { kind: 'Red', task: 3, suite: null, command: ['pytest', '-q'] });
+    assert.deepEqual(parseArgs(['Lint', '--', 'ruff check src']), { kind: 'Lint', task: null, suite: null, command: ['ruff check src'] });
     for (const bad of [['Red'], ['Blue', '--', 'x'], ['Red', '--task', 'x', '--', 'y']]) assert.equal(parseArgs(bad), null, bad.join(' '));
+  });
+
+  it('reads an optional suite name', () => {
+    assert.deepEqual(parseArgs(['Subset', '--suite', 'Infra-Unit', '--task', '2', '--', 'pytest']), { kind: 'Subset', task: 2, suite: 'infra-unit', command: ['pytest'] });
+    for (const bad of [['Subset', '--suite', '--', 'x'], ['Subset', '--suite', '', '--', 'x']]) assert.equal(parseArgs(bad), null, bad.join(' '));
   });
 
   it('keeps one argument as typed and quotes several where needed', () => {

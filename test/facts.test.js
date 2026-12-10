@@ -91,7 +91,7 @@ describe('facts.mjs process', () => {
     assert.match(out, /^Plan: status approved; pre-deploy criteria 1 of 2 checked; post-deploy criteria 1$/m);
     assert.match(out, /^Diff main\.\.\.HEAD: 2 files changed/m);
     assert.match(out, /^Changed files: 3 \(plus 1 listed in "Baseline state", not checked\)$/m);
-    assert.match(out, /^- task 1: status done; runs Red 1, Green 1, Subset 1, Lint 0 \(none: Lint\); rules recorded for 2 files$/m);
+    assert.match(out, /^- task 1: status done; runs Red 1, Green 1, Subset 1, Lint 0 \(none: Lint\); ledger none; rules recorded for 2 files$/m);
     assert.match(out, /^- task 1 `src\/a\.py`: script fake-python; fake-data; task fake-python$/m);
     assert.doesNotMatch(out, /docs\/a\.md`: script/, 'a matching record is not a gap');
     assert.match(out, /## Changed files no task mentions\n- `notes\.txt`\n/);

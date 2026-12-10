@@ -1,5 +1,6 @@
-// SubagentStart and SubagentStop checks: facts the verifier and the reviewer get at start, and checks that
-// send a subagent back to work while its artifact is incomplete, so the orchestrator does not have to.
+// SubagentStart and SubagentStop checks: facts the explorer, the verifier and the reviewer get at start, and
+// checks that send a subagent back to work while its artifact is incomplete, so the orchestrator does not have to.
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -10,6 +11,8 @@ export const MAX_BLOCKS = 2;
 // Rule texts above this size are not injected: the reviewer runs rules.mjs itself.
 const MAX_RULES_CONTEXT = 9000;
 
+const EXPLORER_SECTIONS = ['How the project works', 'Baseline state', 'External configuration', 'Places to change', 'Docs and conventions', 'Related code', 'Tests', 'Risks and questions', 'Side findings'];
+const MAX_EXPLORER_FINDINGS = 5;
 const PREFLIGHT_SECTIONS = ['Tasks', 'Acceptance criteria', 'Tests', 'Extra changes', 'Post-deploy', 'Side findings'];
 const REPORT_SECTIONS = ['Comments', 'Side findings', 'Summary'];
 
@@ -25,11 +28,12 @@ export const loadFacts = (root) => loadSkillScript(root, 'sdlc-preflight/facts.m
 export async function subagentStart(input, ctx) {
   const { root, ticket } = ctx;
   const type = input.agent_type;
-  if (!ticket || !['sdlc-verifier', 'sdlc-reviewer'].includes(type)) return null;
+  if (!ticket || !['sdlc-explorer', 'sdlc-verifier', 'sdlc-reviewer'].includes(type)) return null;
   const state = readState(root, ticket);
   const report = latestReport(root, ticket)?.n ?? 0;
   state.agents[input.agent_id ?? type] = { type, started: Date.now(), report };
   writeState(root, ticket, state);
+  if (type === 'sdlc-explorer') return explorerContext(root, ticket);
 
   const facts = await loadFacts(root);
   if (!facts) return null;
@@ -42,16 +46,39 @@ export async function subagentStart(input, ctx) {
       facts.render(f),
     ].join('\n');
   }
-  return reviewerContext(root, ticket, f, report + 1);
+  return reviewerContext(root, ticket, f, report + 1, facts);
 }
 
-async function reviewerContext(root, ticket, f, n) {
+// sdlc-explorer, step 4: the git and line-ending facts of the baseline, so the explorer does not collect them
+// with tool calls of its own.
+function explorerContext(root, ticket) {
+  const git = (...args) => spawnSync('git', args, { cwd: root, encoding: 'utf8' }).stdout?.trim() ?? '';
+  const status = git('status', '--short').split('\n').filter(Boolean);
+  const attributes = path.join(root, '.gitattributes');
+  const eol = fs.existsSync(attributes) ? fs.readFileSync(attributes, 'utf8').split(/\r?\n/).filter((l) => /\b(eol|text)\b/.test(l) && !l.startsWith('#')) : [];
+  const present = ['README.md', 'CLAUDE.md', 'AGENTS.md', 'CONTRIBUTING.md', 'package.json', 'pyproject.toml', 'requirements.txt', 'Makefile', 'pytest.ini', 'ruff.toml', '.github/workflows'].filter((p) => fs.existsSync(path.join(root, p)));
+  return [
+    `Discovery facts for ticket ${ticket}, collected by the SDLC hook as you started. Use them for "Baseline state" and do not collect them again.`,
+    `- branch: \`${git('branch', '--show-current') || 'detached HEAD'}\``,
+    `- \`git status --short\` before the ticket (${status.length} entries):`,
+    ...(status.length ? status.slice(0, 30).map((l) => `    ${l}`) : ['    clean']),
+    ...(status.length > 30 ? [`    ... and ${status.length - 30} more`] : []),
+    `- core.autocrlf=${git('config', 'core.autocrlf') || 'unset'}; .gitattributes: ${eol.length ? eol.map((l) => `\`${l.trim()}\``).join(', ') : 'no eol or text rules'}`,
+    `- at the repository root: ${present.join(', ') || 'none of the usual manifests or docs'}`,
+    'Start from the repository map in CLAUDE.md or the README, not from a survey of the project. Work from the paths and questions in your brief, read in parallel, and use Grep with limits and partial Reads. About 25 tool calls should be enough; say why if you need more.',
+  ].join('\n');
+}
+
+async function reviewerContext(root, ticket, f, n, facts) {
   const files = f.ticketFiles;
   const lines = [
     `Review context for ticket ${ticket}, collected by the SDLC hook as you started. Write verification/final-report-${n}.md.`,
     `Changed files against ${f.base} (${f.preExisting.length} files from "Baseline state" left out):`,
     ...(files.length ? files.map((file) => `- \`${file}\``) : ['- none']),
   ];
+  if (f.coverage?.length) {
+    lines.push('', 'Suite runs recorded by run.mjs for these files. Do not run a suite that is ok again: the recorded run is on the current content. Run only what is NO RUN or STALE, and say so in the report.', ...f.coverage.map(facts.coverageLine));
+  }
   const rulesPath = path.join(root, '.ai-bootstrap', 'rules.mjs');
   if (!files.length || !fs.existsSync(rulesPath)) return lines.join('\n');
   const rules = await import(pathToFileURL(rulesPath).href);
@@ -86,11 +113,16 @@ export async function subagentStop(input, ctx) {
   } else if (type === 'sdlc-reviewer') {
     key = `reviewer:${input.agent_id ?? 'run'}`;
     problems = reviewerProblems(root, ticket, run);
+  } else if (type === 'sdlc-explorer') {
+    key = `explorer:${input.agent_id ?? 'run'}`;
+    problems = explorerProblems(root, ticket, run, await loadFacts(root));
   } else {
     return null;
   }
   if (!problems.length || (state.blocks[key] ?? 0) >= MAX_BLOCKS) return null;
   state.blocks[key] = (state.blocks[key] ?? 0) + 1;
+  // The block message goes to the subagent only; keep the reasons so a block can be explained afterwards.
+  state.reasons = { ...state.reasons, [key]: problems };
   writeState(root, ticket, state);
   return [`SDLC hook: your work is not finished yet (check ${state.blocks[key]} of ${MAX_BLOCKS}):`, ...problems.map((p) => `- ${p}`), 'Fix these, then finish.'].join('\n');
 }
@@ -109,6 +141,12 @@ async function implementerProblems(facts, root, ticket, task) {
   const evidence = f.tasks.find((t) => t.n === task.n)?.evidence ?? [];
   if (evidence.length) {
     problems.push(`"Test runs" claims runs the ledger does not have (${evidence.join('; ')}). Run each through \`node <settings>/skills/sdlc-implement/run.mjs <Red|Green|Subset|Lint> -- <command>\` and record the line it prints`);
+  }
+  if (task.changed?.length && f.map.suites.length) {
+    const open = facts.coverageGaps(facts.suiteCoverage(root, f.map, task.changed, f.changed, f.entries));
+    if (open.length) {
+      problems.push(`the files you changed are covered by suites with no fresh run on the current content (the "Test suites" map in discovery/code.md; a shared path needs every suite). Run each through \`run.mjs Subset --suite <name> -- <command>\` (Lint for a linter) and record the line it prints:\n${open.map((c) => `  ${facts.coverageLine(c)}`).join('\n')}`);
+    }
   }
   const gaps = (f.gaps ?? []).filter((g) => g.task === task.n || g.task === null);
   if (gaps.length) {
@@ -151,6 +189,27 @@ function verifierProblems(root, ticket, run) {
   return problems;
 }
 
+// sdlc-explorer, step 6: the sections of code.md, a line for every place to change, a suites map the hooks can
+// read and a short list of side findings.
+function explorerProblems(root, ticket, run, facts) {
+  const text = readArtifact(root, ticket, 'discovery/code.md');
+  if (text === null) return ['discovery/code.md was not written'];
+  if (!fresh(root, ticket, 'discovery/code.md', run)) return ['discovery/code.md was not rewritten in this run'];
+  const problems = [];
+  if (frontmatter(text).match(/^ticket:\s*(\S+)/m)?.[1] !== ticket || !status(text)) problems.push(`code.md needs the frontmatter \`ticket: ${ticket}\` and \`status: done\``);
+  const missing = missingSections(text, EXPLORER_SECTIONS);
+  if (missing.length) problems.push(`code.md lacks the sections ${missing.map((m) => `"${m}"`).join(', ')}`);
+  const unlocated = (sectionOf(text, 'Places to change') ?? '').split('\n').filter((l) => /^\s*[-*]\s/.test(l) && !/[\w)`]:\d+/.test(l) && !/\b(new|create|add|missing|does not exist|absent)\b/i.test(l));
+  if (unlocated.length) problems.push(`${unlocated.length} "Places to change" items have no \`path:line\` (a file to create says "new"): ${unlocated.slice(0, 3).map((l) => l.trim().slice(0, 60)).join(' | ')}`);
+  if (!facts) return problems;
+  if (!facts.suitesMap(text).suites.length && !/no test suites?|test suites:\s*none/i.test(text)) {
+    problems.push('no suite line the hooks can read under "Test suites": write one line per suite, `- <suite>: <command> - covers `<path or glob>``, one per independent module, then `- Shared paths for every suite: `<path>``');
+  }
+  const findings = facts.findingItems(text).length;
+  if (findings > MAX_EXPLORER_FINDINGS) problems.push(`"Side findings" has ${findings} items; keep at most ${MAX_EXPLORER_FINDINGS}, one line each, only what you ran into while working`);
+  return problems;
+}
+
 // sdlc-reviewer, steps 4-5.
 function reviewerProblems(root, ticket, run) {
   const n = (run?.report ?? (latestReport(root, ticket)?.n ?? 1) - 1) + 1;
@@ -175,9 +234,13 @@ function reviewerProblems(root, ticket, run) {
 export async function verifierLaunchProblems(root, ticket) {
   const facts = await loadFacts(root);
   if (!facts) return [];
-  return facts.readTasks(root, ticket).flatMap((t) => {
+  const tasks = facts.readTasks(root, ticket).flatMap((t) => {
     if (t.status !== 'done') return [`task ${t.n} has \`status: ${t.status}\``];
     if (!Object.values(t.runs).some(Boolean)) return [`task ${t.n} records no test run`];
     return [];
   });
+  if (tasks.length) return tasks;
+  // The suites that cover the changed files must have run on the current content, or the verifier finds it.
+  const f = await facts.collect(root, ticket).catch(() => null);
+  return facts.coverageGaps(f?.coverage).map((c) => `suite ${facts.coverageLine(c).replace(/^- /, '')}`);
 }

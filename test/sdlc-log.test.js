@@ -53,7 +53,7 @@ describe('hook log', () => {
     assert.match(denied.results[0].detail, /^`git stash` changes git state, and sdlc-implementer must not do that\./);
     assert.equal(denied.agent, 'sdlc-implementer');
     assert.deepEqual(blocked.results.map((r) => [r.check, r.decision]), [['sdlc-implementer-stop', 'block']]);
-    assert.match(blocked.results[0].detail, /^- the "Result" section of tasks\/task1\.md is empty/);
+    assert.match(blocked.results[0].detail, /^the "Result" section of tasks\/task1\.md is empty \| no run is recorded/, 'every problem of the block, not only the first');
     assert.deepEqual(status.results.map((r) => [r.check, r.decision]), [['status-line', 'context']]);
     assert.ok(Number.isInteger(denied.ms));
   });
