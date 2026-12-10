@@ -12,6 +12,7 @@ All artifacts of a ticket live in `.sdlc/<TICKET>/`, where `<TICKET>` is the Git
   verification/final-report-N.md   # stage 8: review reports, N = 1, 2, ...
   ledger.jsonl                     # stage 6: real test runs, appended only by skills/sdlc-implement/run.mjs
   verification/post-deploy.md      # stage 10: check in the real environment after rollout
+.sdlc/_repo/map.md                 # the code map, shared by all tickets (see "Code map")
 ```
 
 - Every file has frontmatter with the `ticket` and `status` fields. The orchestrator (the `sdlc` skill) uses the statuses to decide which stage to continue from. Update the status as soon as it changes.
@@ -31,8 +32,26 @@ All artifacts of a ticket live in `.sdlc/<TICKET>/`, where `<TICKET>` is the Git
   For a project that uses Prettier, first try the local check with `--end-of-line auto`: it ignores line endings, so it is green on a CRLF working copy where the plain check is red. CI's plain `format:check` stays the real gate, so use the LF worktree only when a result is in doubt.
   Take the "how many files are red" numbers in the plan and tasks from a run on the LF copy. If the noise gets in the way, a `.gitattributes` with `eol=lf` is a separate decision for the developer; it is not made silently.
 - **Pre-existing changes.** `code.md` records `git status --short` from before the ticket ("Baseline state"). Subagents treat the files listed there as pre-existing: they do not count them as extra changes and do not name them in reports; one line "N pre-existing changes, untouched" is enough. A file from that list that the ticket did change is reported as usual.
-- **Hooks (Claude Code).** `.ai-bootstrap/hooks/sdlc-hook.mjs` enforces the mechanical rules in this file and the skills: who writes which artifact, no git state changes in subagents, no tasks before approval, no commit, push or PR before preflight and review pass, no `git add -A`, a public-exposure check of commit, PR and issue texts, and the test records: every suite of the "Test suites" map that covers a changed file has a run on the current content before a task is done and before the verifier starts. A denied call names the rule: fix the cause the message gives, and never work around it (writing the file through the shell, another tool). If the rule is wrong for the situation, tell the developer: they can turn off one check with `SDLC_HOOKS_SKIP=<check>` (the denial names it) or all hooks with `SDLC_HOOKS=off`. Other assistants have no hooks: the text rules apply as written.
+- **Hooks (Claude Code).** `.ai-bootstrap/hooks/sdlc-hook.mjs` enforces the mechanical rules in this file and the skills: who writes which artifact, no git state changes in subagents, no tasks before approval, no commit, push or PR before preflight and review pass, no `git add -A`, a public-exposure check of commit, PR and issue texts, and the code map (only the explorer writes its entries, only `repomap.mjs` its stamps, and the explorer is sent back when a place to change is not in a verified area), and the test records: every suite of the "Test suites" map that covers a changed file has a run on the current content before a task is done and before the verifier starts. A denied call names the rule: fix the cause the message gives, and never work around it (writing the file through the shell, another tool). If the rule is wrong for the situation, tell the developer: they can turn off one check with `SDLC_HOOKS_SKIP=<check>` (the denial names it) or all hooks with `SDLC_HOOKS=off`. Other assistants have no hooks: the text rules apply as written.
 - **Paths in temporary files.** On Windows, `/tmp` in Bash and in Python or Node are different folders. For temporary files use a path inside the repository that is ignored (for example `.sdlc/<TICKET>/tmp/`) or an absolute Windows path.
+
+## Code map
+
+`.sdlc/_repo/map.md` keeps what earlier tickets learned about the code, so the explorer does not read it again. It lives on this machine, is never committed, and belongs to no ticket. Only `sdlc-explorer` writes it, and only for the code it explored for its ticket: it is never a survey of the whole repository, it grows with the tickets.
+
+```markdown
+# Code map
+
+### <area>
+- paths: `src/api/**`, `tests/api/**`
+Entry: what the area does, its entry points (a file and a symbol, no line numbers), where its tests are and how they run, conventions and traps that apply.
+```
+
+- An area name is lowercase letters, digits and `-`. `paths` are globs: `dir/**` is a folder and everything below it, `*` stays inside one folder, a file is its path. Areas may overlap. Test suites go in the entry in the same one-line format as in `code.md`.
+- An area `project` holds the repository-wide facts: stack, build and test commands, the "Test suites" lines, the convention files. Its `paths` are the manifests and docs those facts come from.
+- An entry holds only what stays true while the area's files do not change. Nothing that belongs to one ticket (places to change, risks, test results): that is `code.md`.
+- `node <settings>/skills/sdlc-discovery/repomap.mjs status` says which areas are `valid` (no file of the area changed since its entry was verified), `stale` (and which files changed) or not verified. `repomap.mjs stamp <area>...` records an area as verified on the current content; run it only after you checked the entry against the code, because a stamp makes the next ticket trust it. Only `repomap.mjs` writes `_repo/stamps.json`.
+- Use a valid entry as given. The places the plan relies on are still read at `path:line`: the map says where to look, it does not replace looking.
 
 ## Side findings
 
@@ -51,7 +70,7 @@ R reads, C creates, M modifies. Paths are relative to `.sdlc/<TICKET>/`. Each sk
 | `sdlc` (orchestrator) | R | R | R, M ("Working constraints", "Process notes", "Plan changes" sections) | R | R | R | R |
 | `sdlc-issue` | C | | | | | | |
 | `sdlc-discovery` | R, M ("Ambiguities" section) | C via `sdlc-explorer` | | | | | |
-| `sdlc-explorer` | R | C | | | | | |
+| `sdlc-explorer` | R | C (and `_repo/map.md`, see "Code map") | | | | | |
 | `sdlc-plan` | R | R | C | | | | |
 | `sdlc-plan-review` | R | R | R, M | | | | |
 | `sdlc-tasks` | | R | R | C | | | |
