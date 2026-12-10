@@ -49,7 +49,8 @@ afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 describe('install', () => {
   it('registers the subagent hooks for the sdlc agents', () => {
     const { hooks } = JSON.parse(read('.claude/settings.json'));
-    assert.equal(hooks.SubagentStart[0].matcher, 'sdlc-verifier|sdlc-reviewer');
+    assert.equal(hooks.SubagentStart[0].matcher, 'sdlc-explorer|sdlc-verifier|sdlc-reviewer');
+    assert.equal(hooks.SubagentStop[0].matcher, 'sdlc-explorer|sdlc-implementer|sdlc-verifier|sdlc-reviewer');
     assert.match(hooks.SubagentStop[0].hooks[0].command, /sdlc-hook\.mjs" SubagentStop$/);
   });
 });
@@ -121,7 +122,8 @@ describe('verifier', () => {
     const context = (await start('sdlc-verifier')).hookSpecificOutput.additionalContext;
     assert.match(context, /instead of running facts\.mjs/);
     assert.match(context, /^# Preflight facts: ticket 42, base main$/m);
-    assert.match(context, /^- task 1: status done; runs Red 1, Green 1, Subset 1, Lint 1; rules recorded for 1 files$/m);
+    assert.match(context, /^- task 1: status done; runs Red 1, Green 1, Subset 1, Lint 1; ledger none; rules recorded for 1 files$/m);
+    assert.match(context, /^## Suite coverage .*\n- not checked: no "Test suites" map/m);
   });
 
   it('checks preflight.md when it stops', async () => {

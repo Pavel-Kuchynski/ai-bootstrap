@@ -7,11 +7,14 @@
 // <settings> is `.claude` or `.github`. Run it anywhere inside the repository. The base defaults to
 // origin/HEAD, then main. It reads .sdlc/<TICKET>/ and git, and changes nothing.
 import { spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const RUN_KINDS = ['Red', 'Green', 'Subset', 'Lint'];
+// The kinds of run that show a suite ran on the content it covers.
+const SUITE_KINDS = ['Subset', 'Lint'];
 const MAX_ITEMS = 15;
 
 // The text under a "## <title>" heading, up to the next heading of level 1 or 2.
@@ -41,14 +44,27 @@ export function normalizePath(p) {
   return p.trim().replace(/^`|`$/g, '').replace(/\\/g, '/').replace(/^\.\//, '');
 }
 
+// An item that says there is nothing to report, or only confirms that the work is fine: not a finding.
+const NO_FINDING = /^(none|n\/a|nothing|\(or "none"\)|no (defect|problem|issue|bug|finding)s?\b|pre-existing changes\b.*\buntouched\b)/i;
+
+// The findings under a "Side findings" heading: one per top-level list item, without "none" and
+// "no defect found" lines.
+export function findingItems(text) {
+  return section(text, 'Side findings')
+    .split('\n')
+    .map((l) => l.match(/^[-*]\s+(.+)$/)?.[1]?.trim())
+    .filter((item) => item && !NO_FINDING.test(item));
+}
+
 // A line that says the check does not exist, such as `- Lint: none, no linter is configured`.
 const NOT_RUN = /^[\s*`]*(none|n\/a|not (configured|applicable|run)|no (linter|lint|suite|tests?)\b|skipped)/i;
 
-// Run lines look like `- Red: <command> - <outcome>`; the kind may be bold or in backticks.
+// Run lines look like `- Red: <command> - <outcome>`; the kind may be bold or in backticks, and may carry a
+// qualifier in parentheses: `- Subset (infra-unit, `infra/**`): <command> - <outcome>`.
 export function testRuns(resultText) {
   const counts = Object.fromEntries(RUN_KINDS.map((k) => [k, 0]));
   for (const line of resultText.split('\n')) {
-    const m = line.match(/^\s*[-*]\s*[*`]*(Red|Green|Subset|Lint)[*`]*\s*:(.*)$/i);
+    const m = line.match(/^\s*[-*]\s*[*`]*(Red|Green|Subset|Lint)[*`]*(?:\s*\([^)]*\))?\s*:(.*)$/i);
     if (m && !NOT_RUN.test(m[2])) counts[RUN_KINDS.find((k) => k.toLowerCase() === m[1].toLowerCase())]++;
   }
   return counts;
@@ -87,14 +103,14 @@ function git(root, args) {
   return result.stdout;
 }
 
-function resolveBase(root, requested) {
+export function resolveBase(root, requested) {
   const candidates = requested ? [requested] : [spawnSync('git', ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], { cwd: root, encoding: 'utf8' }).stdout.trim(), 'main'];
   const base = candidates.find((ref) => ref && spawnSync('git', ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { cwd: root }).status === 0);
   if (!base) throw new Error(`base ${requested ?? 'origin/HEAD or main'} not found; pass --base <ref>`);
   return base;
 }
 
-function changedFiles(root, base) {
+export function changedFiles(root, base) {
   const lists = [
     git(root, ['diff', '--name-only', `${base}...HEAD`]),
     git(root, ['diff', '--name-only', '--cached']),
@@ -102,6 +118,108 @@ function changedFiles(root, base) {
     git(root, ['ls-files', '--others', '--exclude-standard']),
   ];
   return [...new Set(lists.flatMap((l) => l.split('\n').map((f) => f.trim()).filter(Boolean)))].sort();
+}
+
+// The suites map the explorer wrote under "Test suites" in discovery/code.md:
+//   - <suite>: <command> - covers `<glob>`, `<glob>`
+//   - Shared paths for every suite: `<path>`, `<path>`
+// The map ends at the next heading.
+export function suitesMap(codeText) {
+  const lines = (codeText ?? '').split(/\r?\n/);
+  const start = lines.findIndex((l) => /^\s*test suites\b/i.test(l));
+  const map = { suites: [], shared: [] };
+  if (start < 0) return map;
+  const ticks = (text) => [...text.matchAll(/`([^`]+)`/g)].map((m) => normalizePath(m[1]));
+  for (const line of lines.slice(start + 1)) {
+    if (/^#{1,6}\s/.test(line)) break;
+    const shared = line.match(/^\s*[-*]\s*shared paths[^:]*:\s*(.*)$/i);
+    if (shared) {
+      map.shared = ticks(shared[1]);
+      continue;
+    }
+    const suite = line.match(/^\s*[-*]\s*`?([\w][\w.-]*)`?\s*:\s*(.+?)\s+-\s+covers\s+(.+)$/i);
+    const covers = suite ? ticks(suite[3]) : [];
+    if (covers.length) map.suites.push({ name: suite[1].toLowerCase(), command: suite[2], covers });
+  }
+  return map;
+}
+
+// `a/**` is a folder and everything below it, `*` stays inside one folder, `<module>` is one folder name.
+export function globToRegExp(glob) {
+  const g = glob.endsWith('/') ? `${glob}**` : glob;
+  let re = '';
+  for (let i = 0; i < g.length; ) {
+    if (g.startsWith('**/', i)) {
+      re += '(?:.*/)?';
+      i += 3;
+    } else if (g.startsWith('**', i)) {
+      re += '.*';
+      i += 2;
+    } else if (g[i] === '*') {
+      re += '[^/]*';
+      i++;
+    } else if (g[i] === '?') {
+      re += '[^/]';
+      i++;
+    } else if (g[i] === '<' && g.indexOf('>', i) > i) {
+      re += '[^/]+';
+      i = g.indexOf('>', i) + 1;
+    } else {
+      re += g[i].replace(/[.+^${}()|[\]\\]/g, '\\$&');
+      i++;
+    }
+  }
+  return new RegExp(`^${re}$`);
+}
+
+export const matchesAny = (globs, file) => globs.some((g) => globToRegExp(g).test(file));
+
+// A short hash of the content of the given files: a run recorded with it is stale once the content differs.
+export function fingerprint(root, files) {
+  const hash = crypto.createHash('sha1');
+  for (const file of [...files].sort()) {
+    const full = path.join(root, file);
+    const content = fs.existsSync(full) && fs.statSync(full).isFile() ? crypto.createHash('sha1').update(fs.readFileSync(full)).digest('hex') : 'absent';
+    hash.update(`${file}\0${content}\n`);
+  }
+  return hash.digest('hex').slice(0, 16);
+}
+
+// The changed files a suite covers: its own paths and the shared paths of the map.
+export const suiteFiles = (map, suite, changed) => changed.filter((f) => matchesAny([...suite.covers, ...map.shared], f));
+
+export function suiteFingerprint(root, map, suiteName, changed) {
+  const suite = map.suites.find((s) => s.name === suiteName);
+  return suite ? fingerprint(root, suiteFiles(map, suite, changed)) : null;
+}
+
+// For each suite that covers a file of `files` (every suite, for a shared path): was it run on the current
+// content? status is ok, missing (no Subset or Lint run recorded with --suite) or stale (the files changed
+// after its last run). A failed run still counts as run: whether it may fail is the verifier's call.
+export function suiteCoverage(root, map, files, changed, ledger) {
+  return map.suites.flatMap((suite) => {
+    const sharedHit = files.filter((f) => matchesAny(map.shared, f));
+    const own = files.filter((f) => matchesAny(suite.covers, f));
+    if (!own.length && !sharedHit.length) return [];
+    const last = ledger.filter((e) => e.suite === suite.name && SUITE_KINDS.includes(e.kind)).at(-1) ?? null;
+    const stale = last?.fp && last.fp !== fingerprint(root, suiteFiles(map, suite, changed));
+    return [{ suite: suite.name, files: [...new Set([...own, ...sharedHit])], shared: sharedHit.length > 0, last, status: !last ? 'missing' : stale ? 'stale' : 'ok' }];
+  });
+}
+
+// The files a task's "Result" lists under `Changed files:` (a list, or `none` on the line itself); null when
+// the task has no such line.
+export function recordedChangedFiles(resultText) {
+  const lines = resultText.split(/\r?\n/);
+  const at = lines.findIndex((l) => /^\s*[*_]*changed files[*_]*\s*:/i.test(l));
+  if (at < 0) return null;
+  const files = [];
+  for (const line of lines.slice(at + 1)) {
+    const m = line.match(/^\s*[-*]\s*(?:`([^`]+)`|(\S+))/);
+    if (!m) break;
+    files.push(normalizePath(m[1] ?? m[2]));
+  }
+  return files;
 }
 
 // The rules module installed next to the rule index, or null when the repository has none.
@@ -153,6 +271,12 @@ export function runEvidence(task, ledger) {
   });
 }
 
+// How many runs of each kind the ledger holds for a task.
+export function ledgerCounts(task, ledger) {
+  const mine = ledger.filter((e) => e.task === task.n);
+  return Object.fromEntries(RUN_KINDS.map((k) => [k, mine.filter((e) => e.kind === k).length]));
+}
+
 export function readTasks(root, ticket) {
   const taskDir = path.join(root, '.sdlc', ticket, 'tasks');
   return (fs.existsSync(taskDir) ? fs.readdirSync(taskDir) : [])
@@ -163,7 +287,7 @@ export function readTasks(root, ticket) {
     .map((n) => {
       const text = fs.readFileSync(path.join(taskDir, `task${n}.md`), 'utf8');
       const result = section(text, 'Result');
-      return { n, text, result, status: frontmatterStatus(text), runs: testRuns(result), rules: rulesApplied(result) };
+      return { n, text, result, status: frontmatterStatus(text), runs: testRuns(result), rules: rulesApplied(result), changed: recordedChangedFiles(result) };
     });
 }
 
@@ -176,13 +300,15 @@ export async function collect(root, ticket, requestedBase) {
   const plan = read('plan.md');
   const baseline = section(read('discovery/code.md'), 'Baseline state');
   const ledger = readLedger(root, ticket);
-  const tasks = readTasks(root, ticket).map((t) => ({ ...t, evidence: runEvidence(t, ledger) }));
+  const tasks = readTasks(root, ticket).map((t) => ({ ...t, evidence: runEvidence(t, ledger), ledgerRuns: ledgerCounts(t, ledger) }));
 
   const base = resolveBase(root, requestedBase);
   const changed = changedFiles(root, base);
   const preExisting = changed.filter((f) => mentions(baseline, f));
   const ticketFiles = changed.filter((f) => !preExisting.includes(f));
   const unmentioned = ticketFiles.filter((f) => !tasks.some((t) => mentions(t.text, f)));
+  const map = suitesMap(read('discovery/code.md'));
+  const coverage = map.suites.length ? suiteCoverage(root, map, ticketFiles, changed, ledger) : null;
 
   const rulesModule = await loadRulesModule(root);
   const matcher = rulesModule && ((file) => rulesModule.matchRules([path.join(root, file)], rulesModule.rules, root).map((r) => r.name));
@@ -207,9 +333,13 @@ export async function collect(root, ticket, requestedBase) {
     plan: { status: frontmatterStatus(plan), criteria: criteria(plan) },
     tasks,
     ledger: ledger.length,
+    entries: ledger,
+    map,
+    changed,
     ticketFiles,
     preExisting,
     unmentioned,
+    coverage,
     gaps,
     committed: git(root, ['diff', '--shortstat', `${base}...HEAD`]).trim() || 'no committed changes',
     uncommitted: git(root, ['diff', '--shortstat', 'HEAD']).trim(),
@@ -221,6 +351,17 @@ export function gapLine(gap) {
   const show = (names) => names.join('; ') || 'none';
   return gap.task === null ? `- no task records \`${gap.file}\`: script ${show(gap.expected)}` : `- task ${gap.task} \`${gap.file}\`: script ${show(gap.expected)}; task ${show(gap.recorded)}`;
 }
+
+// One line per suite that covers a changed file: what is missing or stale, or when it last ran.
+export function coverageLine(c) {
+  const files = `${c.files.slice(0, 3).map((f) => `\`${f}\``).join(', ')}${c.files.length > 3 ? `, ... ${c.files.length} files` : ''}`;
+  const why = `${c.shared ? 'shared path' : 'covers'}: ${files}`;
+  if (c.status === 'missing') return `- ${c.suite}: NO RUN; record a Subset or Lint run with \`run.mjs --suite ${c.suite}\` (${why})`;
+  if (c.status === 'stale') return `- ${c.suite}: STALE; the files it covers changed after its last run at ${c.last.ts} (${why})`;
+  return `- ${c.suite}: ok; ${c.last.kind} at ${c.last.ts}, exit ${c.last.exit}`;
+}
+
+export const coverageGaps = (coverage) => (coverage ?? []).filter((c) => c.status !== 'ok');
 
 export function render(f) {
   const c = f.plan.criteria;
@@ -236,12 +377,16 @@ export function render(f) {
       f.tasks.map((t) => {
         const missing = RUN_KINDS.filter((k) => !t.runs[k]);
         const runs = RUN_KINDS.map((k) => `${k} ${t.runs[k]}`).join(', ');
-        return `- task ${t.n}: status ${t.status}; runs ${runs}${missing.length ? ` (none: ${missing.join(', ')})` : ''}; rules recorded for ${t.rules.size} files`;
+        const ledgered = RUN_KINDS.filter((k) => t.ledgerRuns[k]).map((k) => `${k} ${t.ledgerRuns[k]}`).join(', ');
+        return `- task ${t.n}: status ${t.status}; runs ${runs}${missing.length ? ` (none: ${missing.join(', ')})` : ''}; ledger ${ledgered || 'none'}; rules recorded for ${t.rules.size} files`;
       }),
     ),
     '',
     `## Runs without ledger evidence (${f.ledger} runs in ledger.jsonl)`,
     ...list(f.tasks.flatMap((t) => t.evidence.map((e) => `- task ${t.n}: ${e}`))),
+    '',
+    '## Suite coverage (suites that cover a changed file; times are UTC)',
+    ...(f.coverage === null ? ['- not checked: no "Test suites" map with `covers` paths in discovery/code.md'] : f.coverage.length ? list(f.coverage.map(coverageLine)) : ['- no changed file is under a suite of the map']),
     '',
     '## Rule-name gaps',
     ...(f.gaps ? list(f.gaps.map(gapLine)) : ['- not checked: .ai-bootstrap/rules.mjs not found']),

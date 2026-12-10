@@ -3,12 +3,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadSkillScript, verifierLaunchProblems } from './subagents.mjs';
-import { commands, ghCall, gitCall, hasFlag, optionValues } from './shell.mjs';
+import { commands, ghCall, gitCall, hasFlag, optionValues, program } from './shell.mjs';
 import { BRANCH_TICKET, artifactOf, contentAfter, frontmatter, latestReport, readArtifact, relative, status } from './ticket.mjs';
 
 const MAIN = 'main';
 const isSdlc = (agent) => typeof agent === 'string' && agent.startsWith('sdlc-');
 const role = (agent) => (isSdlc(agent) ? agent : MAIN);
+
+const CHANGE_DIR = new Set(['cd', 'chdir', 'pushd', 'set-location', 'sl']);
 
 // Subagents never change git state (sdlc agents, "Do not switch branches or change git state").
 const GIT_STATE = new Set(['checkout', 'switch', 'reset', 'stash', 'commit', 'rebase', 'merge', 'push', 'pull', 'cherry-pick', 'revert', 'am']);
@@ -41,8 +43,8 @@ const EXPOSURE = [
   ['a private key', /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
 ];
 
-const OVERRIDE = 'For a deliberate exception, the developer can start Claude Code with SDLC_HOOKS=off.';
-const deny = (check, reason) => ({ check, decision: 'deny', reason: `SDLC hook: ${reason} ${OVERRIDE}` });
+const override = (check) => `For a deliberate exception, the developer can start Claude Code with SDLC_HOOKS_SKIP=${check} (this check only) or SDLC_HOOKS=off (all hooks).`;
+const deny = (check, reason) => ({ check, decision: 'deny', reason: `SDLC hook: ${reason} ${override(check)}` });
 const ask = (check, reason) => ({ check, decision: 'ask', reason: `SDLC hook: ${reason}` });
 // Lets the call through and adds a reminder to the agent's context.
 const note = (check, reason) => ({ check, decision: 'note', reason: `SDLC hook: ${reason}` });
@@ -59,6 +61,11 @@ export async function preToolUse(input, ctx) {
 async function shellChecks(line, ctx) {
   const found = [];
   for (const tokens of commands(line)) {
+    // sdlc skill, step 7: the shell keeps its folder between calls, so a `cd` moves every later command.
+    if (ctx.root && !isSdlc(ctx.agent) && CHANGE_DIR.has(program(tokens))) {
+      found.push(note('change-dir', 'do not change the working directory with `cd`: the shell keeps it for every later command. Use absolute paths or the tool\'s own path argument; a subshell `(cd dir && command)` is fine.'));
+      continue;
+    }
     const git = gitCall(tokens);
     const gh = ghCall(tokens);
     if (git && isSdlc(ctx.agent) && GIT_STATE.has(git.sub) && !(git.sub === 'stash' && READ_ONLY_STASH.has(git.args[0]))) {
@@ -86,13 +93,13 @@ async function shellChecks(line, ctx) {
 async function findingsGate({ root, ticket }) {
   const status = await loadSkillScript(root, 'sdlc/status.mjs');
   if (!status) return [];
-  const findings = status.sideFindings(root, ticket);
+  const findings = status.distinctFindings(root, ticket);
   const decided = status.decisions(readArtifact(root, ticket, 'plan.md')).length;
   if (findings.length <= decided) return [];
-  const list = findings.slice(0, 10).map((f) => `- ${f.source}: ${f.text.slice(0, 160)}`);
+  const list = findings.slice(0, 10).map((f) => status.findingLine({ ...f, text: f.text.slice(0, 160) }));
   return [
     deny('side-findings',
-      `ticket ${ticket} has ${findings.length} side findings but ${decided} decision rows in the "Process notes" of plan.md. Show the findings to the developer, record each decision as \`finding | fix here / issue / reject | issue #\`, then commit:\n${list.join('\n')}${findings.length > 10 ? `\n- ... and ${findings.length - 10} more` : ''}\n`,
+      `ticket ${ticket} has ${findings.length} distinct side findings (repeats are grouped) but ${decided} decision rows in the "Process notes" of plan.md. Show the findings to the developer, record each decision as \`finding | fix here / issue / reject | issue #\`, then commit:\n${list.join('\n')}${findings.length > 10 ? `\n- ... and ${findings.length - 10} more` : ''}\n`,
     ),
   ];
 }
@@ -209,7 +216,7 @@ async function agentChecks(toolInput, ctx) {
   else if (!fs.existsSync(path.join(ctx.root, '.sdlc', branchTicket))) found.push(deny('branch', `the branch \`${ctx.branch}\` is ticket ${branchTicket}, but .sdlc/${branchTicket}/ does not exist.`));
   else if (type === 'sdlc-verifier') {
     const unfinished = await verifierLaunchProblems(ctx.root, branchTicket);
-    if (unfinished.length) found.push(deny('verifier-launch', `preflight would fail: ${unfinished.join('; ')}. Finish the tasks in sdlc-implement (a task is done only with its test runs recorded), then launch the verifier.`));
+    if (unfinished.length) found.push(deny('verifier-launch', `preflight would fail: ${unfinished.join('; ')}. Finish the tasks in sdlc-implement (a task is done only with its test runs recorded, and every suite that covers a changed file has a fresh run), then launch the verifier.`));
   }
   return found;
 }

@@ -3,17 +3,19 @@
 // records the run in .sdlc/<TICKET>/ledger.jsonl, so the "Test runs" a task reports can be checked
 // against runs that really happened:
 //
-//   node <settings>/skills/sdlc-implement/run.mjs <Red|Green|Subset|Lint> [--task <N>] -- <command...>
+//   node <settings>/skills/sdlc-implement/run.mjs <Red|Green|Subset|Lint> [--task <N>] [--suite <name>] -- <command...>
 //
 // <settings> is `.claude` or `.github`. The ticket comes from the branch name (<type>/<TICKET>-<slug>),
-// the task from --task or the task with `status: in-progress`. The command's output is passed through
-// and its exit code is returned. Give a compound command as one quoted argument. The command runs in
-// $SHELL (Git Bash on Windows), or in the system shell when SHELL is not set.
+// the task from --task or the task with `status: in-progress`. --suite names a suite of the "Test suites"
+// map in discovery/code.md: the run is recorded with the name and with a fingerprint of the files the suite
+// covers, so the hooks can tell which suites ran and whether their content changed since. The command's
+// output is passed through and its exit code is returned. Give a compound command as one quoted argument.
+// The command runs in $SHELL (Git Bash on Windows), or in the system shell when SHELL is not set.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { RUN_KINDS as KINDS, ledgerPath, readTasks } from '../sdlc-preflight/facts.mjs';
+import { RUN_KINDS as KINDS, changedFiles, ledgerPath, readTasks, resolveBase, suiteFingerprint, suitesMap } from '../sdlc-preflight/facts.mjs';
 
 const MAX_LINE = 200;
 
@@ -24,8 +26,27 @@ export function parseArgs(argv) {
   const kind = KINDS.find((k) => k.toLowerCase() === String(head[0] ?? '').toLowerCase());
   const taskAt = head.indexOf('--task');
   const task = taskAt >= 0 ? Number(head[taskAt + 1]) : null;
-  if (!kind || !command.length || (taskAt >= 0 && !Number.isInteger(task))) return null;
-  return { kind, task, command };
+  const suiteAt = head.indexOf('--suite');
+  const suite = suiteAt >= 0 ? String(head[suiteAt + 1] ?? '').toLowerCase() : null;
+  if (!kind || !command.length || (taskAt >= 0 && !Number.isInteger(task)) || (suiteAt >= 0 && !/^[\w][\w.-]*$/.test(suite))) return null;
+  return { kind, task, suite, command };
+}
+
+// The suite name and the fingerprint of its files for the ledger line, with a warning for a name the map lacks.
+function suiteRecord(root, ticket, suite) {
+  if (!suite) return {};
+  try {
+    const codeFile = path.join(root, '.sdlc', ticket, 'discovery', 'code.md');
+    const map = suitesMap(fs.existsSync(codeFile) ? fs.readFileSync(codeFile, 'utf8') : '');
+    if (!map.suites.some((s) => s.name === suite)) {
+      console.error(`run.mjs: suite "${suite}" is not in the "Test suites" map of discovery/code.md (${map.suites.map((s) => s.name).join(', ') || 'no suites'}); recorded without a fingerprint`);
+      return { suite };
+    }
+    return { suite, fp: suiteFingerprint(root, map, suite, changedFiles(root, resolveBase(root))) };
+  } catch (error) {
+    console.error(`run.mjs: no fingerprint for suite "${suite}": ${error.message}`);
+    return { suite };
+  }
 }
 
 // One argument is a command line as typed; several are quoted for the shell where needed.
@@ -47,7 +68,7 @@ function git(args) {
 function main(argv) {
   const args = parseArgs(argv);
   if (!args) {
-    console.error('usage: node <settings>/skills/sdlc-implement/run.mjs <Red|Green|Subset|Lint> [--task <N>] -- <command...>');
+    console.error('usage: node <settings>/skills/sdlc-implement/run.mjs <Red|Green|Subset|Lint> [--task <N>] [--suite <name>] -- <command...>');
     return 2;
   }
   const line = commandLine(args.command);
@@ -68,9 +89,10 @@ function main(argv) {
     return exit;
   }
   const task = args.task ?? readTasks(root, ticket).find((t) => t.status === 'in-progress')?.n ?? null;
-  fs.appendFileSync(ledgerPath(root, ticket), `${JSON.stringify({ ts: new Date().toISOString(), task, kind: args.kind, command: line, exit, last })}\n`);
+  const suite = suiteRecord(root, ticket, args.suite);
+  fs.appendFileSync(ledgerPath(root, ticket), `${JSON.stringify({ ts: new Date().toISOString(), task, kind: args.kind, ...suite, command: line, exit, last })}\n`);
   console.error(`\nrun.mjs: recorded ${args.kind} for ${task ? `task ${task}` : 'no task (none in progress; pass --task)'}, exit ${exit}. For "Test runs":`);
-  console.error(`- ${args.kind}: \`${line}\` - exit ${exit}: ${last}`);
+  console.error(`- ${args.kind}${args.suite ? ` (${args.suite})` : ''}: \`${line}\` - exit ${exit}: ${last}`);
   return exit;
 }
 

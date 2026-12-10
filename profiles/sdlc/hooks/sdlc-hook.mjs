@@ -8,7 +8,9 @@
 // reviewer their facts and send a subagent back while its artifact is incomplete (lib/subagents.mjs);
 // SessionStart and UserPromptSubmit give the orchestrator the environment and the ticket status (lib/session.mjs).
 //
-// Without a .sdlc/ folder the hook does nothing. SDLC_HOOKS=off in the environment turns it off.
+// Without a .sdlc/ folder the hook does nothing. SDLC_HOOKS=off in the environment turns it off;
+// SDLC_HOOKS_SKIP=<check>[,<check>] turns off single checks (the names are in the log and in a denial:
+// `side-findings`, `verifier-launch`, `sdlc-implementer-stop`, ...).
 // A failing hook never blocks the tool call: it reports on stderr and exits 0.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -32,7 +34,10 @@ export async function run(event, input, env = process.env) {
   const ctx = context(input, env);
   // A session can start on a ticket branch before .sdlc/ exists (stage 1); everything else needs it.
   if (!ctx.root && event !== 'SessionStart') return null;
-  const found = await handler(input, ctx, env);
+  const skip = new Set(String(env.SDLC_HOOKS_SKIP ?? '').split(',').map((s) => s.trim()).filter(Boolean));
+  let found = await handler(input, ctx, env);
+  if (skip.size && Array.isArray(found)) found = found.filter((f) => !skip.has(f.check));
+  else if (skip.size && typeof found === 'string' && skip.has(TEXT_CHECKS[event](input.agent_type))) found = null;
   const { output, results } = respond(event, found, input);
   const ticket = ctx.root ? ctx.ticket : null;
   writeLog(ctx.root, { hook: 'sdlc', event, tool: input.tool_name ?? null, agent: input.agent_type ?? null, ticket, ms: Date.now() - started, results }, env);
@@ -44,7 +49,8 @@ function respond(event, found, input) {
   if (event !== 'PreToolUse') {
     if (!found) return { output: null, results: [] };
     const check = TEXT_CHECKS[event](input.agent_type);
-    if (event === 'SubagentStop') return { output: { decision: 'block', reason: found }, results: [{ check, decision: 'block', detail: detail(found.split('\n')[1] ?? found) }] };
+    // The log keeps every problem of a block, not only the first: the message itself reaches only the subagent.
+    if (event === 'SubagentStop') return { output: { decision: 'block', reason: found }, results: [{ check, decision: 'block', detail: detail(found.split('\n').slice(1, -1).map((l) => l.replace(/^- /, '')).join(' | ') || found, 600) }] };
     return { output: { hookSpecificOutput: { hookEventName: event, additionalContext: found } }, results: [{ check, decision: 'context', size: found.length }] };
   }
   const results = found.map((f) => ({ check: f.check, decision: f.decision, detail: detail(f.reason) }));

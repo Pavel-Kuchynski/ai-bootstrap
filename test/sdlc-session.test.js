@@ -118,7 +118,14 @@ describe('SessionStart', () => {
     assert.match(out, /^- \.sdlc\/ ignored by git: yes$/m);
     assert.match(out, /^- gh: not on PATH, found at `.+gh\.exe`; added to PATH for Bash; NOT authenticated/m);
     assert.match(out, /^- line endings: core\.autocrlf=/m);
+    assert.match(out, /^- hook log: OFF: .*SDLC_HOOKS_LOG=1/m);
     assert.match(fs.readFileSync(envFile, 'utf8'), /^export PATH="\$PATH:.+fake-gh"$/m);
+  });
+
+  it('says when the hook log is on', async () => {
+    write('.sdlc/42/discovery/issue.md', doc('done'));
+    const out = context(await event('SessionStart', { source: 'startup' }, { SDLC_HOOKS_LOG: '1' }));
+    assert.match(out, /^- hook log: on \(\.sdlc\/hook-log\.jsonl\)$/m);
   });
 
   it('flags a .sdlc/ that git does not ignore and adds the status line', async () => {
@@ -147,7 +154,8 @@ describe('commit gate for side findings', () => {
   it('denies the commit while a finding has no decision', async () => {
     const out = (await commit()).hookSpecificOutput;
     assert.equal(out.permissionDecision, 'deny');
-    assert.match(out.permissionDecisionReason, /1 side findings but 0 decision rows[\s\S]*- verification\/preflight\.md: docs mention the old flag/);
+    assert.match(out.permissionDecisionReason, /1 distinct side findings[\s\S]* but 0 decision rows[\s\S]*- verification\/preflight\.md: docs mention the old flag/);
+    assert.match(out.permissionDecisionReason, /SDLC_HOOKS_SKIP=side-findings/);
   });
 
   it('allows it once every finding has a decision row', async () => {

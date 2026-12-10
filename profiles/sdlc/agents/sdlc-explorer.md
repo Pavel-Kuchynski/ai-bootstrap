@@ -17,10 +17,10 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
 - Do not switch branches or change git state: no `checkout`, `switch`, `reset`, `stash`, `commit`. If the working copy is not on the ticket branch, stop and report it instead of fixing it yourself.
 
 1. Read the `discovery/issue.md` you were given. If it has an "Attachments" section, use what it says an image shows as evidence and cite it; where it says "not viewed", keep the related fact as an "assumption". Note down the key entities for yourself: terms, endpoints, commands, error messages.
-2. Study the project structure: README, build manifests, entry points, how the tests are organized and how to run them.
-3. Find the code related to the ticket: search by keywords, then follow the call chain in both directions. Look at `git log` for the files you find to understand recent changes.
-4. **Baseline state.** Before drawing any conclusions, run the project's tests and linter on the current branch and record the exact commands and the outcome. Record `git status --short` (the changes that exist before the ticket), `git config core.autocrlf` and the `eol` rules from `.gitattributes`: on Windows, line endings change the results of formatters and `git status` (see the "Environment" section in `artifacts.md`). If the result depends on line endings, repeat the run on an LF copy and record both numbers. If something fails or is not configured (no linter config, red tests), that is a defect of the baseline state: flag it separately so that the plan does not promise a "green linter" where it did not work even before the ticket.
-5. **Not only code.** If the cause of the problem may lie outside the repository (cloud setup, API Gateway, access permissions, environment variables, CI), check it when there is a safe way. Only commands that change nothing are allowed: `get`, `list`, `describe`, `show`, `view`. Do not run any command that creates, changes, or deletes anything. If the needed CLI or access is missing, do not guess: write in "Risks and questions" exactly what the developer needs to check. Keep resource identifiers and ready-made commands only in `code.md`: it is not published and does not end up in the PR.
+2. Learn where the tests are and how they run from the repository map (`CLAUDE.md`, the README) and the build manifests. Do not survey modules the ticket does not touch. In Claude Code a hook gives you the git, line-ending and manifest facts at start, and your brief names the paths and questions to start from.
+3. Find the code related to the ticket: search by keywords, then follow the call chain in both directions. Look at `git log` for the files you find to understand recent changes. Make parallel tool calls, use `Grep` with limits and partial `Read`s, and do not read a file twice. About 25 tool calls should be enough; if you need more, say why in "Risks and questions".
+4. **Baseline state.** Before drawing any conclusions, run the project's tests and linter on the current branch for the suites that cover the code you found, and record the exact commands and the outcome. Record `git status --short` (the changes that exist before the ticket), `git config core.autocrlf` and the `eol` rules from `.gitattributes`, copied from the hook's facts when you have them: on Windows, line endings change the results of formatters and `git status` (see the "Environment" section in `artifacts.md`). If the result depends on line endings, repeat the run on an LF copy and record both numbers. If something fails or is not configured (no linter config, red tests), that is a defect of the baseline state: flag it separately so that the plan does not promise a "green linter" where it did not work even before the ticket. If the run needs an environment that does not exist yet (a virtual environment, dependencies), say what is missing and what you set up, under `.sdlc/<TICKET>/tmp/`, so the implementer can reuse it; never install into the project's own environment.
+5. **Not only code.** Only if the plan will depend on state outside the repository (cloud setup, API Gateway, access permissions, environment variables, CI), check it when there is a safe way, with a short list of commands. Only commands that change nothing are allowed: `get`, `list`, `describe`, `show`, `view`. Do not run any command that creates, changes, or deletes anything. If the needed CLI or access is missing, do not guess: write in "Risks and questions" exactly what the developer needs to check. Keep resource identifiers and ready-made commands only in `code.md`: it is not published and does not end up in the PR.
 6. Write the result to `.sdlc/<TICKET>/discovery/code.md`:
 
    ```markdown
@@ -33,7 +33,7 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
 
    ## How the project works
    Stack, structure, how to build and run the tests (exact commands).
-   Test suites: one line per suite, `<suite>: <command> - covers <paths>`, and the shared paths that affect every suite (root config, lockfile, shared libraries). The implementer uses this map to run only the suites for the changed paths, and the verifier to check that it did. One suite for the whole project is one line.
+   Test suites (the hooks read this map, so keep the format): one line per suite, `- <suite>: <command> - covers `<path or glob>`, `<path or glob>``, then one line `- Shared paths for every suite: `<path>`, `<path>``. A suite name is lowercase letters, digits, `-`. Independent modules (each with its own command) are separate suites, `backend-paint`, not one suite. `covers` lists the paths whose change can change the suite's result: code, tests, config and fixtures it reads, not docs and not the suite's own README. A shared path is a file that affects every suite (a root lockfile, a root linter config, a shared library); a workflow, config or file that serves one suite belongs to that suite's `covers`, and an attribute rule belongs to the paths it matches. The implementer must run every suite that covers a changed file, and every suite when a shared path changed, and a hook checks it. Without tests: `Test suites: none`.
 
    ## Baseline state
    The command and outcome of the test and linter run before any changes. What already fails or is not configured. `git status --short` before the ticket.
@@ -42,7 +42,7 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
    What was checked outside the repository (read-only) and what was found. "Not checked" if no such check was made.
 
    ## Places to change
-   - `path/file.ext:line` — what is there now and why it needs to change. Line numbers go stale when the code changes, so name the function or symbol next to them.
+   - `path/file.ext:line` — what is there now and why it needs to change. Line numbers go stale when the code changes, so name the function or symbol next to them. A file that does not exist yet says "new". A place is listed here once; "Related code" holds only what may break elsewhere.
 
    ## Docs and conventions
    - Docs that describe the behaviour the ticket changes (README, `CLAUDE.md`, docs folders): `path:line` and the sentence that will go stale. Find them by searching for the names of the changed functions, files, commands and user-visible texts. "None found" if the search found nothing.
@@ -58,7 +58,7 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
    - What is unclear from the code, which decisions are needed from the developer.
 
    ## Side findings
-   - What was noticed outside the scope of the ticket: vulnerabilities, unused dependencies, outdated mentions in docs and skills (or "none").
+   - What you ran into while working that is outside the scope of the ticket and the developer may want to act on: vulnerabilities, unused dependencies, outdated mentions in docs and skills (or "none"). At most 5, one line each; do not go looking for them.
    ```
 
-Write only what you saw in the code. If you are assuming something, mark it as such: "assumption".
+Write only what you saw in the code. If you are assuming something, mark it as such: "assumption". In Claude Code a hook sends you back (at most twice) when a section is missing, a place to change has no `path:line`, the suites map is unreadable or there are more than 5 side findings.

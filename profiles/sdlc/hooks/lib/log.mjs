@@ -15,9 +15,9 @@ export function logPath(root) {
 }
 
 // The first line of a hook message, without the "SDLC hook: " prefix, short enough to scan.
-export function detail(text) {
+export function detail(text, max = MAX_DETAIL) {
   const line = String(text ?? '').replace(/^SDLC hook: /, '').split('\n')[0];
-  return line.length > MAX_DETAIL ? `${line.slice(0, MAX_DETAIL - 3)}...` : line;
+  return line.length > max ? `${line.slice(0, max - 3)}...` : line;
 }
 
 export function writeLog(root, entry, env = process.env) {

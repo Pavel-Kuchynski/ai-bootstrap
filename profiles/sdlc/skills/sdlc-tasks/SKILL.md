@@ -24,7 +24,9 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
    - a documentation-only change (README, comments) that follows a code task goes into that task's "What to do", unless it must be a separate commit;
    - do not split small sequential changes: each task means a separate subagent run and a separate check. For a configuration ticket or an edit to a few files without new logic, 1-2 tasks are usually enough. Make something a separate task when it should go into a separate commit or is verified separately (for example, mass formatting apart from logic changes);
    - a fix task for an async or lifecycle problem lists the resources the flow opens (sockets, timers, subscriptions, listeners) in "Done when" and requires each exit path, including early returns, to release them, with a test per path (normal, failed, stale);
-   - if a task checks that a check fails (a negative test of CI, a linter, a hook), spell out a way that does not edit tracked files: a temporary file outside the index, or a separate branch that is not merged.
+   - if a task checks that a check fails (a negative test of CI, a linter, a hook), spell out a way that does not edit tracked files: a temporary file outside the index, or a separate branch that is not merged;
+   - a task whose tests can pass at once, because the files or code they check already exist when the task starts (files moved or exported beforehand), says in "Tests" how Red is shown: a broken scratch copy under `.sdlc/<TICKET>/tmp/`, one failing run per test;
+   - do not put test commands into a task: "Done when" refers to the suites of the "Test suites" map in `discovery/code.md`.
 3. Write each task to `.sdlc/<TICKET>/tasks/task<N>.md`, numbered from 1:
 
    ```markdown
@@ -45,7 +47,7 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
 
    ## Done when
    - [ ] Verifiable conditions.
-   - [ ] The test suites covering the changed files pass (recorded in "Test runs").
+   - [ ] Every suite of the "Test suites" map that covers a changed file has a passing `Subset` run after the last edit (every suite for a shared path), recorded in "Test runs".
 
    ## Link to the plan
    Which items of "Changes" and "Acceptance criteria" it covers.

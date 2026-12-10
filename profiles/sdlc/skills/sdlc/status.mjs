@@ -10,12 +10,12 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { frontmatterStatus, readTasks, section } from '../sdlc-preflight/facts.mjs';
+import { findingItems, frontmatterStatus, readTasks, section } from '../sdlc-preflight/facts.mjs';
 
 export const STAGES = ['read the issue', 'code discovery', 'plan', 'plan discussion', 'subtasks', 'development', 'preflight', 'review', 'commit and PR', 'post-deploy'];
 
-const NONE = /^(none|n\/a|nothing|\(or "none"\))\b/i;
 const DECISION = /^(fix here|fix in the ticket|fix|issue|reject(ed)?)\b/i;
+const STOP_WORDS = new Set('the and for with that this are was were not but from has have had its into only than then they them their there which when what where will would should could can may might also still each such more most other any all one two new old now per via out off use used uses using does did doing done been being because while about after before over under again same like just very'.split(' '));
 
 function read(root, ticket, rel) {
   const file = path.join(root, '.sdlc', ticket, rel);
@@ -40,13 +40,39 @@ export function sideFindings(root, ticket) {
   ];
   return sources.flatMap((source) => {
     const text = read(root, ticket, source);
-    if (!text) return [];
-    return section(text, 'Side findings')
-      .split('\n')
-      .map((l) => l.match(/^[-*]\s+(.+)$/)?.[1]?.trim())
-      .filter((item) => item && !NONE.test(item))
-      .map((text) => ({ source, text }));
+    return text ? findingItems(text).map((item) => ({ source, text: item })) : [];
   });
+}
+
+const words = (text) => new Set(text.toLowerCase().replace(/`/g, ' ').split(/[^a-z0-9_./-]+/).map((w) => w.replace(/^[./-]+|[./-]+$/g, '')).filter((w) => w.length >= 3 && !STOP_WORDS.has(w)));
+
+// How alike two findings are: shared words, at least three and at least half of the shorter one.
+function alike(a, b) {
+  const shared = [...a].filter((w) => b.has(w)).length;
+  return shared >= 3 && shared / Math.min(a.size, b.size) >= 0.5 ? shared / Math.min(a.size, b.size) : 0;
+}
+
+// The same finding is often restated by the preflight and the reviews. Group the repeats under the first
+// statement: { source, text, also: [sources of the repeats] }. A repeat is an item that words alike; a
+// wrong merge still shows every source.
+export function distinctFindings(root, ticket) {
+  const groups = [];
+  for (const item of sideFindings(root, ticket)) {
+    const w = words(item.text);
+    let best = null;
+    let bestScore = 0;
+    for (const g of groups) {
+      const score = Math.max(...g.words.map((gw) => alike(w, gw)));
+      if (score > bestScore) [best, bestScore] = [g, score];
+    }
+    if (best) {
+      best.also.push(item.source);
+      best.words.push(w);
+    } else {
+      groups.push({ source: item.source, text: item.text, also: [], words: [w] });
+    }
+  }
+  return groups.map(({ words: _words, ...g }) => g);
 }
 
 // Decision rows in the plan's "Process notes": `finding | fix here / issue / reject | issue #`, the decision
@@ -90,7 +116,7 @@ export function ticketStatus(root, ticket) {
     preflight: preflight === 'missing' ? null : preflight,
     review: n ? { n, status: review } : null,
     postDeploy: postDeploy ? frontmatterStatus(postDeploy) : null,
-    findings: sideFindings(root, ticket).length,
+    findings: distinctFindings(root, ticket).length,
     decisions: decisions(plan).length,
   };
 }
@@ -105,9 +131,11 @@ export function renderStatus(s) {
   return `${parts.join('; ')}.`;
 }
 
+export const findingLine = (f) => `- ${f.source}${f.also.length ? ` (repeated in ${f.also.join(', ')})` : ''}: ${f.text}`;
+
 export function renderFindings(root, ticket) {
-  const items = sideFindings(root, ticket);
-  return items.length ? items.map((f) => `- ${f.source}: ${f.text}`).join('\n') : '- none';
+  const items = distinctFindings(root, ticket);
+  return items.length ? items.map(findingLine).join('\n') : '- none';
 }
 
 export function branchTicket(root) {

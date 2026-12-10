@@ -33,7 +33,8 @@ Rules that depend on the file type (Python, JavaScript, TypeScript, ...) are loo
    - correctness: wrong logic, unhandled errors, edge cases;
    - security: injections, missing permission checks, secrets in code;
    - tests: changed behavior without a test, tests that check nothing;
-   - conformity to the plan: the change does something other than the plan means. Whether every task and criterion is done is checked by preflight; do not repeat that check;
+   - conformity to the plan: the change does something other than the plan means. Treat the plan's criteria and the recorded test runs as verified by preflight: do not walk the criteria against the code again, and do not run a suite your "Review context" lists as ok (its run is on the current content). Run only what is NO RUN or STALE, or what you need to reproduce a defect you found, and say so;
+   - state outside the repository that the change depends on (a CI variable or secret, a cloud resource, a deployed setting): check it with a read-only command (`gh variable list`, a `describe` or `get` call) and name what you checked. A missing prerequisite is a comment, even when the code is right;
    - maintainability: duplication, code not in the project's style, only if it really gets in the way;
    - documentation and references: README, project structure trees, `CLAUDE.md`, assistant skills and rules that describe the changed files, commands, or configs. Find mentions by searching for the names of the changed files and commands. An outdated sentence, or a new file missing from the README tree, is a comment, even if only minor;
    - executors' side findings: read the "Side findings" in the tasks and decide whether each one belongs to the ticket;
@@ -59,7 +60,7 @@ Rules that depend on the file type (Python, JavaScript, TypeScript, ...) are loo
    What is wrong and in which scenario it shows up. How to fix it.
 
    ## Side findings
-   - What was noticed outside the scope of the ticket (or "none")
+   - What was noticed outside the scope of the ticket and is not in an earlier report or a task's "Side findings" (or "none"). At most 5, one line each; no "no defect found"
 
    ## Summary
    One or two lines.
