@@ -29,6 +29,12 @@ const OWNERS = [
   [/^ledger\.jsonl$/, []],
 ];
 
+// The code map in .sdlc/_repo/ (artifacts.md, "Code map"): the explorer writes the entries, only repomap.mjs writes the stamps.
+const REPO_OWNERS = [
+  [/^map\.md$/, ['sdlc-explorer']],
+  [/^stamps\.json$/, []],
+];
+
 // Agents that change no code: they write only their artifact (the verifier may also create temporary files).
 const NO_CODE = new Set(['sdlc-explorer', 'sdlc-reviewer', 'sdlc-verifier']);
 
@@ -147,6 +153,8 @@ function fileChecks(tool, toolInput, ctx) {
   const art = artifactOf(rel);
   const who = role(ctx.agent);
 
+  const repoFile = rel?.match(/^\.sdlc\/_repo\/(.+)$/)?.[1];
+  if (repoFile) return repoChecks(repoFile, who);
   if (!art) {
     if (!NO_CODE.has(who) || rel?.startsWith('.sdlc/')) return [];
     if (who === 'sdlc-verifier' && !fs.existsSync(abs)) return [];
@@ -179,6 +187,14 @@ function fileChecks(tool, toolInput, ctx) {
     return [deny('task-frontmatter', 'the task frontmatter (`status` included) is set by the orchestrator. Change only the "Result" and "Side findings" sections.')];
   }
   if (who === MAIN && artifact.startsWith('verification/final-report-')) return rejectedMarksOnly(tool, toolInput);
+  return [];
+}
+
+function repoChecks(file, who) {
+  const owners = REPO_OWNERS.find(([re]) => re.test(file))?.[1];
+  if (!owners) return [];
+  if (!owners.length) return [deny('repo-stamps', `\`_repo/${file}\` records the files each area of the code map was verified against and is written only by repomap.mjs. Check the entry against the code, then run \`node .claude/skills/sdlc-discovery/repomap.mjs stamp <area>\`.`)];
+  if (!owners.includes(who)) return [deny('ownership', `\`_repo/${file}\` is written only by ${owners.join(' or ')} (artifacts.md, "Code map"). If its content is wrong, launch the explorer again.`)];
   return [];
 }
 

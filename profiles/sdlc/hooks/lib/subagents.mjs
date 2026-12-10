@@ -24,6 +24,7 @@ export async function loadSkillScript(root, rel) {
 }
 
 export const loadFacts = (root) => loadSkillScript(root, 'sdlc-preflight/facts.mjs');
+const loadRepomap = (root) => loadSkillScript(root, 'sdlc-discovery/repomap.mjs');
 
 export async function subagentStart(input, ctx) {
   const { root, ticket } = ctx;
@@ -33,7 +34,7 @@ export async function subagentStart(input, ctx) {
   const report = latestReport(root, ticket)?.n ?? 0;
   state.agents[input.agent_id ?? type] = { type, started: Date.now(), report };
   writeState(root, ticket, state);
-  if (type === 'sdlc-explorer') return explorerContext(root, ticket);
+  if (type === 'sdlc-explorer') return [explorerContext(root, ticket), await repoMapContext(root)].filter(Boolean).join('\n\n');
 
   const facts = await loadFacts(root);
   if (!facts) return null;
@@ -67,6 +68,21 @@ function explorerContext(root, ticket) {
     `- at the repository root: ${present.join(', ') || 'none of the usual manifests or docs'}`,
     'Start from the repository map in CLAUDE.md or the README, not from a survey of the project. Work from the paths and questions in your brief, read in parallel, and use Grep with limits and partial Reads. About 25 tool calls should be enough; say why if you need more.',
   ].join('\n');
+}
+
+// sdlc-explorer, step 3: what earlier tickets learned about the code, and which of it still holds.
+async function repoMapContext(root) {
+  try {
+    const repomap = await loadRepomap(root);
+    if (!repomap) return null;
+    return [
+      'Code map (.sdlc/_repo/map.md): local, kept between tickets, checked against the files as you started.',
+      ...repomap.render(repomap.mapStatus(root)),
+      'Take a valid area\'s entry as given and do not re-read its code; read only the exact places the plan will rely on. For a stale or unverified area, read the code, write or correct its entry in map.md, then run `node .claude/skills/sdlc-discovery/repomap.mjs stamp <area>...`. Add areas only for the code you explored for this ticket, not a survey of the repository. Format: "Code map" in artifacts.md.',
+    ].join('\n');
+  } catch {
+    return null;
+  }
 }
 
 async function reviewerContext(root, ticket, f, n, facts) {
@@ -115,7 +131,7 @@ export async function subagentStop(input, ctx) {
     problems = reviewerProblems(root, ticket, run);
   } else if (type === 'sdlc-explorer') {
     key = `explorer:${input.agent_id ?? 'run'}`;
-    problems = explorerProblems(root, ticket, run, await loadFacts(root));
+    problems = explorerProblems(root, ticket, run, await loadFacts(root), await loadRepomap(root));
   } else {
     return null;
   }
@@ -190,8 +206,8 @@ function verifierProblems(root, ticket, run) {
 }
 
 // sdlc-explorer, step 6: the sections of code.md, a line for every place to change, a suites map the hooks can
-// read and a short list of side findings.
-function explorerProblems(root, ticket, run, facts) {
+// read, a short list of side findings and a verified code map for the code it names.
+function explorerProblems(root, ticket, run, facts, repomap) {
   const text = readArtifact(root, ticket, 'discovery/code.md');
   if (text === null) return ['discovery/code.md was not written'];
   if (!fresh(root, ticket, 'discovery/code.md', run)) return ['discovery/code.md was not rewritten in this run'];
@@ -201,6 +217,7 @@ function explorerProblems(root, ticket, run, facts) {
   if (missing.length) problems.push(`code.md lacks the sections ${missing.map((m) => `"${m}"`).join(', ')}`);
   const unlocated = (sectionOf(text, 'Places to change') ?? '').split('\n').filter((l) => /^\s*[-*]\s/.test(l) && !/[\w)`]:\d+/.test(l) && !/\b(new|create|add|missing|does not exist|absent)\b/i.test(l));
   if (unlocated.length) problems.push(`${unlocated.length} "Places to change" items have no \`path:line\` (a file to create says "new"): ${unlocated.slice(0, 3).map((l) => l.trim().slice(0, 60)).join(' | ')}`);
+  problems.push(...repoMapProblems(root, repomap, sectionOf(text, 'Places to change') ?? ''));
   if (!facts) return problems;
   if (!facts.suitesMap(text).suites.length && !/no test suites?|test suites:\s*none/i.test(text)) {
     problems.push('no suite line the hooks can read under "Test suites": write one line per suite, `- <suite>: <command> - covers `<path or glob>``, one per independent module, then `- Shared paths for every suite: `<path>``');
@@ -208,6 +225,31 @@ function explorerProblems(root, ticket, run, facts) {
   const findings = facts.findingItems(text).length;
   if (findings > MAX_EXPLORER_FINDINGS) problems.push(`"Side findings" has ${findings} items; keep at most ${MAX_EXPLORER_FINDINGS}, one line each, only what you ran into while working`);
   return problems;
+}
+
+// Every existing file in "Places to change" belongs to an area of the code map, and that area is verified
+// (stamped on the current content), so the next ticket can rely on it.
+function repoMapProblems(root, repomap, placesText) {
+  if (!repomap) return [];
+  try {
+    const first = (line) => line.match(/^\s*[-*]\s*`([^`]+)`/)?.[1]?.replace(/:\d+.*$/, '').trim().replace(/\\/g, '/').replace(/^\.\//, '');
+    const named = [...new Set(placesText.split('\n').map(first).filter(Boolean))];
+    const tracked = new Set(repomap.repoFiles(root));
+    const places = named.filter((f) => tracked.has(f));
+    if (!places.length) return [];
+    const st = repomap.mapStatus(root);
+    if (!st.exists) return ['.sdlc/_repo/map.md does not exist: write an entry for every area you explored for this ticket (format: "Code map" in artifacts.md), then run `node .claude/skills/sdlc-discovery/repomap.mjs stamp <area>...`'];
+    const problems = st.problems.map((p) => `map.md: ${p}`);
+    const outside = places.filter((f) => !repomap.areaOf(st.areas, f).length);
+    if (outside.length) problems.push(`${outside.length} places to change are in no area of map.md (${outside.slice(0, 3).join(', ')}): add the area or widen its \`paths\``);
+    const open = st.areas.filter((a) => a.status !== 'valid' && places.some((f) => repomap.areaOf([a], f).length));
+    if (open.length) {
+      problems.push(`${open.map((a) => `${a.name} (${a.status === 'stale' ? 'stale' : 'not verified'})`).join(', ')}: check the entry against the code you read, correct it if needed, then run \`node .claude/skills/sdlc-discovery/repomap.mjs stamp ${open.map((a) => a.name).join(' ')}\``);
+    }
+    return problems;
+  } catch {
+    return [];
+  }
 }
 
 // sdlc-reviewer, steps 4-5.

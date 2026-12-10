@@ -28,6 +28,7 @@ const start = (agent_type, agent_id = `${agent_type}-1`) => event('SubagentStart
 const runMjs = (...args) => spawnSync(process.execPath, ['.claude/skills/sdlc-implement/run.mjs', ...args], { cwd: root, encoding: 'utf8' });
 const facts = () => spawnSync(process.execPath, ['.claude/skills/sdlc-preflight/facts.mjs', '42'], { cwd: root, encoding: 'utf8' }).stdout;
 const names = (file) => spawnSync(process.execPath, ['.ai-bootstrap/rules.mjs', '--names', file], { cwd: root, encoding: 'utf8' }).stdout.trim();
+const repomap = (...args) => spawnSync(process.execPath, ['.claude/skills/sdlc-discovery/repomap.mjs', ...args], { cwd: root, encoding: 'utf8' });
 const ledger = () => read('.sdlc/42/ledger.jsonl').trim().split('\n').map((l) => JSON.parse(l));
 
 const SUITES = [
@@ -216,6 +217,12 @@ describe('explorer', () => {
       ['Side findings', findings],
     ].filter(([title]) => !skip.includes(title)).map(([title, body]) => `## ${title}\n${body}\n`).join('\n'));
 
+  // The explorer's code map for src/a.py: an entry, then the stamp that makes it valid.
+  const codeMap = () => {
+    write('.sdlc/_repo/map.md', '# Code map\n\n### src\n- paths: `src/**`\nEntry: `export` in `src/a.py`.\n');
+    assert.equal(repomap('stamp', 'src').status, 0);
+  };
+
   it('gets the git and line-ending facts at start', async () => {
     write('notes.txt', 'x');
     const context = (await start('sdlc-explorer')).hookSpecificOutput.additionalContext;
@@ -240,12 +247,14 @@ describe('explorer', () => {
 
   it('lets a complete code.md through, "no defect found" and a new file included', async () => {
     await start('sdlc-explorer');
+    codeMap();
     write('.sdlc/42/discovery/code.md', explorerDoc({ findings: '- No defect found.\n- the README names a removed flag' }));
     assert.equal(await stop('sdlc-explorer'), null);
   });
 
   it('accepts a project without test suites when code.md says so', async () => {
     await start('sdlc-explorer');
+    codeMap();
     write('.sdlc/42/discovery/code.md', explorerDoc({ map: 'Test suites: none, the project has no tests.' }));
     assert.equal(await stop('sdlc-explorer'), null);
   });
