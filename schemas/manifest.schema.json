@@ -48,6 +48,11 @@
           "script": { "description": "A .mjs file under hooks/, relative to the profile directory.", "type": "string", "pattern": "^hooks/[\\w./-]+\\.mjs$" }
         }
       }
+    },
+    "settings": {
+      "description": "Top-level keys written into .claude/settings.json (Claude Code target only), for example \"subagentPromptCacheTtl\". Same-named keys in a child profile override the parent's. A key that ai-bootstrap added is removed when the profile stops setting it. \"hooks\" is managed by the hooks array.",
+      "type": "object",
+      "not": { "required": ["hooks"] }
     }
   }
 }

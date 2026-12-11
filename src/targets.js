@@ -8,11 +8,11 @@ const RULES_COMMAND = 'node "$(git rev-parse --show-cdup).ai-bootstrap/rules.mjs
 
 // Each target turns the resolved items into outputs: whole files owned by ai-bootstrap,
 // managed blocks inside files the user may also edit (AGENTS.md, copilot-instructions.md),
-// or hooks merged into a settings file.
+// or hooks and settings merged into a settings file.
 export const TARGETS = {
   claude: {
     label: 'Claude Code / CodeMie Code (.claude/)',
-    render: ({ agents, skills, rules, hooks, hookFiles }) => [
+    render: ({ agents, skills, rules, hooks, hookFiles, settings }) => [
       ...agents.map((a) => file(`.claude/agents/${a.name}.md`, a.text)),
       ...skills.flatMap((s) => skillFiles('.claude/skills', s)),
       // A rule with `contains` has no native file: Claude would load it for every path match, while the
@@ -27,6 +27,7 @@ export const TARGETS = {
       // Profile hooks exist only in Claude Code; the other targets rely on the text instructions.
       ...hookFiles.map((f) => file(`.ai-bootstrap/hooks/${f.rel}`, fs.readFileSync(f.source))),
       ...hooks.map((h) => hook('.claude/settings.json', h.event, h.matcher, `node "$CLAUDE_PROJECT_DIR/.ai-bootstrap/${h.script}" ${h.event}`)),
+      ...(Object.keys(settings).length ? [settingsValues('.claude/settings.json', settings)] : []),
     ],
   },
   copilot: {
@@ -113,4 +114,8 @@ function block(relPath, content) {
 
 function hook(relPath, event, matcher, command) {
   return { type: 'hook', path: relPath, event, matcher, command };
+}
+
+function settingsValues(relPath, values) {
+  return { type: 'settings', path: relPath, values };
 }

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { PACKAGE_ROOT, PROFILES_DIR, collectItems, resolveProfiles } from './catalog.js';
 import { TARGETS, TARGET_NAMES, pathsOf } from './targets.js';
 
@@ -20,7 +21,7 @@ export class ConflictError extends Error {
 
 export function readLock(cwd) {
   const file = path.join(cwd, LOCK_FILE);
-  const empty = { profiles: [], targets: [], files: {}, blocks: [], hooks: [] };
+  const empty = { profiles: [], targets: [], files: {}, blocks: [], hooks: [], settings: {} };
   return fs.existsSync(file) ? { ...empty, ...JSON.parse(fs.readFileSync(file, 'utf8')) } : empty;
 }
 
@@ -116,23 +117,40 @@ function apply({ cwd, lock, profiles, targets, force = false, dryRun = false, pr
     changes.push({ action: next === null ? 'remove' : exists ? 'update' : 'create', path: rel, content: next, block: true });
   }
 
+  // Claude Code settings files hold the hooks and the profile settings; each one changes only the entries ai-bootstrap owns.
   const hooks = new Map();
   for (const output of outputs.filter((o) => o.type === 'hook')) hooks.set(output.path, [...(hooks.get(output.path) ?? []), output]);
-  for (const rel of unique([...lock.hooks, ...hooks.keys()])) {
+  const settings = new Map(outputs.filter((o) => o.type === 'settings').map((o) => [o.path, o.values]));
+  const written = {};
+  for (const rel of unique([...lock.hooks, ...hooks.keys(), ...Object.keys(lock.settings), ...settings.keys()])) {
     const abs = path.join(cwd, rel);
     const exists = fs.existsSync(abs);
-    let settings = {};
+    let current = {};
     try {
-      settings = exists ? JSON.parse(fs.readFileSync(abs, 'utf8')) : {};
+      current = exists ? JSON.parse(fs.readFileSync(abs, 'utf8')) : {};
     } catch (error) {
-      conflicts.push(`${rel}: invalid JSON, cannot update hooks (${error.message})`);
+      conflicts.push(`${rel}: invalid JSON, cannot update hooks or settings (${error.message})`);
       continue;
     }
-    const next = setHooks(settings, hooks.get(rel) ?? []);
-    if (JSON.stringify(next) === JSON.stringify(settings) && exists) continue;
+    if (typeof current !== 'object' || current === null || Array.isArray(current)) {
+      conflicts.push(`${rel}: not a JSON object, cannot update hooks or settings`);
+      continue;
+    }
+    const values = settings.get(rel) ?? {};
+    const withHooks = setHooks(current, hooks.get(rel) ?? []);
+    const { next, owned, conflicting } = setSettings(withHooks, values, lock.settings[rel] ?? {}, force);
+    conflicts.push(...conflicting.map((key) => `${rel}: setting "${key}" was changed outside ai-bootstrap`));
+    if (Object.keys(owned).length) written[rel] = owned;
+    if (JSON.stringify(next) === JSON.stringify(current) && exists) continue;
     if (!exists && !Object.keys(next).length) continue;
     const empty = !Object.keys(next).length;
-    changes.push({ action: empty ? 'remove' : exists ? 'update' : 'create', path: rel, content: `${JSON.stringify(next, null, 2)}\n`, hook: true });
+    changes.push({
+      action: empty ? 'remove' : exists ? 'update' : 'create',
+      path: rel,
+      content: `${JSON.stringify(next, null, 2)}\n`,
+      hook: !isDeepStrictEqual(withHooks, current),
+      settings: !isDeepStrictEqual(next, withHooks),
+    });
   }
 
   if (conflicts.length) throw new ConflictError(conflicts);
@@ -148,7 +166,7 @@ function apply({ cwd, lock, profiles, targets, force = false, dryRun = false, pr
         fs.writeFileSync(abs, change.content);
       }
     }
-    writeLock(cwd, { profiles, targets, files, blocks: [...blocks.keys()], hooks: [...hooks.keys()] });
+    writeLock(cwd, { profiles, targets, files, blocks: [...blocks.keys()], hooks: [...hooks.keys()], settings: written });
   }
   return { profiles, targets, changes, warnings };
 }
@@ -188,6 +206,32 @@ function setHooks(settings, entries) {
   return next;
 }
 
+// Profile settings are top-level keys. The lock keeps the value ai-bootstrap wrote for each key, so a key is
+// changed or removed only while it still holds that value; anything else is a conflict unless forced. A key that
+// already had the wanted value before the install is not claimed, so uninstall leaves it in place. Returns the
+// keys ai-bootstrap owns after this run as `owned`.
+function setSettings(settings, values, written, force) {
+  const next = structuredClone(settings);
+  const owned = {};
+  const conflicting = [];
+  for (const key of unique([...Object.keys(written), ...Object.keys(values)])) {
+    const wanted = key in values;
+    const ours = key in written && isDeepStrictEqual(next[key], written[key]);
+    const agrees = wanted && isDeepStrictEqual(next[key], values[key]);
+    if (key in next && !ours && !agrees && !force) {
+      conflicting.push(key);
+      continue;
+    }
+    if (!wanted) {
+      delete next[key];
+      continue;
+    }
+    next[key] = values[key];
+    if (ours || !agrees) owned[key] = values[key];
+  }
+  return { next, owned, conflicting };
+}
+
 function setBlock(text, content) {
   const stripped = text.replace(BLOCK, '\n');
   if (content === undefined) return stripped.trim() ? `${stripped.trim()}\n` : null;
@@ -196,11 +240,11 @@ function setBlock(text, content) {
   return text.trim() ? `${text.trimEnd()}\n\n${block}\n` : `${block}\n`;
 }
 
-function writeLock(cwd, { profiles, targets, files, blocks, hooks }) {
+function writeLock(cwd, { profiles, targets, files, blocks, hooks, settings }) {
   const file = path.join(cwd, LOCK_FILE);
   if (!profiles.length) return fs.rmSync(file, { force: true });
   const sorted = Object.fromEntries(Object.entries(files).sort(([a], [b]) => a.localeCompare(b)));
-  const lock = { version: 1, package: `${PACKAGE.name}@${PACKAGE.version}`, profiles, targets, files: sorted, blocks: blocks.sort(), hooks: hooks.sort() };
+  const lock = { version: 1, package: `${PACKAGE.name}@${PACKAGE.version}`, profiles, targets, files: sorted, blocks: blocks.sort(), hooks: hooks.sort(), settings };
   fs.writeFileSync(file, `${JSON.stringify(lock, null, 2)}\n`);
 }
 

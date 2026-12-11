@@ -296,6 +296,7 @@ test/
 - Paths are relative to the profile folder.
 - `extends`: parent profiles are installed first. An agent, skill, or rule with the same name in a child profile overrides the parent's.
 - `hooks`: Claude Code hooks. The profile's whole `hooks/` folder is copied to `.ai-bootstrap/hooks/`, and each entry is registered in `.claude/settings.json` as `node "$CLAUDE_PROJECT_DIR/.ai-bootstrap/<script>" <event>` for `event` (`PreToolUse`, `PostToolUse`, `SubagentStart`, `SubagentStop`, `SessionStart`, `UserPromptSubmit`, `Stop`) and `matcher`. Other targets get no hooks.
+- `settings`: top-level keys written into `.claude/settings.json`, for example `{ "subagentPromptCacheTtl": "5m" }`. Other targets get no settings. ai-bootstrap adds a missing key and updates a key it added. It removes a key it added when the profile stops setting it, or on uninstall. A key that already had the same value before the install is left alone and is never removed. A key with another value, or one you changed after ai-bootstrap set it, stops the install with a conflict (use `--force` to overwrite). `hooks` cannot be set here.
 - Names (agent or rule file, skill folder) use kebab-case. If `name` is specified in frontmatter, it must match the file or folder name.
 
 ### Adding a profile

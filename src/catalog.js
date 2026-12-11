@@ -31,7 +31,7 @@ export function loadManifest(name, dir = PROFILES_DIR) {
   }
   const errors = validateManifest(manifest, name);
   if (errors.length) throw new Error(`profile "${name}": ${errors.join('; ')}`);
-  return { extends: [], agents: [], skills: [], rules: [], hooks: [], ...manifest, dir: path.dirname(file) };
+  return { extends: [], agents: [], skills: [], rules: [], hooks: [], settings: {}, ...manifest, dir: path.dirname(file) };
 }
 
 function validateManifest(m, dirName) {
@@ -52,6 +52,10 @@ function validateManifest(m, dirName) {
         if (h?.matcher !== undefined && typeof h.matcher !== 'string') errors.push(`"hooks[${i}].matcher" must be a string`);
         if (typeof h?.script !== 'string' || !HOOK_SCRIPT.test(h.script)) errors.push(`"hooks[${i}].script" must be a .mjs path under hooks/`);
       });
+  }
+  if (m.settings !== undefined) {
+    if (typeof m.settings !== 'object' || m.settings === null || Array.isArray(m.settings)) errors.push('"settings" must be an object');
+    else if ('hooks' in m.settings) errors.push('"settings.hooks" is managed by "hooks"');
   }
   return errors;
 }
@@ -79,7 +83,9 @@ export function collectItems(manifests) {
   const warnings = [];
   const hooks = new Map();
   const hookFiles = new Map();
+  const settings = {};
   for (const manifest of manifests) {
+    Object.assign(settings, manifest.settings);
     for (const hook of manifest.hooks) {
       if (!fs.existsSync(path.join(manifest.dir, hook.script))) throw new Error(`profile "${manifest.name}": hook script ${hook.script} not found`);
       hooks.set(`${hook.event}:${hook.script}`, { event: hook.event, matcher: hook.matcher ?? '', script: hook.script });
@@ -98,6 +104,7 @@ export function collectItems(manifests) {
     ...Object.fromEntries(KINDS.map((k) => [k, [...maps[k].values()]])),
     hooks: [...hooks.values()],
     hookFiles: [...hookFiles].map(([rel, source]) => ({ rel, source })),
+    settings,
     warnings,
   };
 }
