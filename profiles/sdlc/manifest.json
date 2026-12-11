@@ -67,5 +67,8 @@
       "matcher": "",
       "script": "hooks/sdlc-hook.mjs"
     }
-  ]
+  ],
+  "settings": {
+    "subagentPromptCacheTtl": "5m"
+  }
 }

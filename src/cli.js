@@ -105,7 +105,7 @@ function list() {
 
 function report({ profiles, targets, changes, warnings }, dryRun) {
   for (const warning of warnings) console.warn(`warning: ${warning}`);
-  for (const change of changes) console.log(`  ${SYMBOLS[change.action]} ${change.path}${change.block ? ' (managed block)' : change.hook ? ' (hook)' : ''}`);
+  for (const change of changes) console.log(`  ${SYMBOLS[change.action]} ${change.path}${change.block ? ' (managed block)' : change.hook && change.settings ? ' (hook, settings)' : change.hook ? ' (hook)' : change.settings ? ' (settings)' : ''}`);
   const summary = changes.length ? `${changes.length} change(s)` : 'up to date';
   const state = profiles.length ? `profiles: ${profiles.join(', ')}; targets: ${targets.join(', ')}` : 'nothing installed';
   console.log(`${dryRun ? '[dry run] ' : ''}${summary} — ${state}`);

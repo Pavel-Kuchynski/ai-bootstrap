@@ -46,6 +46,7 @@ describe('install', () => {
     assert.deepEqual(lock.targets, TARGET_NAMES);
     assert.deepEqual(lock.blocks, ['.github/copilot-instructions.md', 'AGENTS.md']);
     assert.deepEqual(lock.hooks, ['.claude/settings.json']);
+    assert.deepEqual(lock.settings, { '.claude/settings.json': { subagentPromptCacheTtl: '5m' } });
   });
 
   it('requires targets on the first install and reuses them later', () => {
@@ -166,6 +167,118 @@ describe('rules hook', () => {
   });
 });
 
+describe('profile settings', () => {
+  const profilesDir = () => path.join(cwd, 'profiles');
+  const settingsPath = () => path.join(cwd, '.claude/settings.json');
+  const writeProfile = (name, manifest) => {
+    fs.mkdirSync(path.join(profilesDir(), name), { recursive: true });
+    fs.writeFileSync(path.join(profilesDir(), name, 'manifest.json'), JSON.stringify({ name, description: 'test', ...manifest }));
+  };
+  const install_ = (profiles, options = {}) => install({ cwd, profiles, targets: ['claude'], profilesDir: profilesDir(), ...options });
+  const sync_ = () => sync({ cwd, profilesDir: profilesDir() });
+  const userSettings = { permissions: { allow: ['Bash(npm test)'] } };
+
+  it('adds the keys next to the user settings and removes only them', () => {
+    writeProfile('p', { settings: { subagentPromptCacheTtl: '5m' } });
+    fs.mkdirSync(path.dirname(settingsPath()), { recursive: true });
+    fs.writeFileSync(settingsPath(), JSON.stringify(userSettings));
+
+    install_(['p']);
+    assert.deepEqual(JSON.parse(read('.claude/settings.json')), { ...userSettings, subagentPromptCacheTtl: '5m' });
+    assert.equal(sync_().changes.length, 0);
+
+    uninstall({ cwd, profiles: ['p'], profilesDir: profilesDir() });
+    assert.deepEqual(JSON.parse(read('.claude/settings.json')), userSettings);
+  });
+
+  it('updates a key the profile changes and removes one it drops', () => {
+    writeProfile('p', { settings: { subagentPromptCacheTtl: '5m' } });
+    install_(['p']);
+    writeProfile('p', { settings: { subagentPromptCacheTtl: '1h' } });
+    sync_();
+    assert.equal(JSON.parse(read('.claude/settings.json')).subagentPromptCacheTtl, '1h');
+
+    writeProfile('p', {});
+    sync_();
+    assert.ok(!exists('.claude/settings.json'), 'the file is deleted once nothing is left in it');
+  });
+
+  it('a child profile overrides the parent key and keeps the others', () => {
+    writeProfile('base', { settings: { subagentPromptCacheTtl: '5m', otherKey: 1 } });
+    writeProfile('child', { extends: ['base'], settings: { subagentPromptCacheTtl: '1h' } });
+    install_(['child']);
+    assert.deepEqual(JSON.parse(read('.claude/settings.json')), { subagentPromptCacheTtl: '1h', otherKey: 1 });
+  });
+
+  it('stops at a key the user set to another value until --force', () => {
+    writeProfile('p', { settings: { subagentPromptCacheTtl: '5m' } });
+    fs.mkdirSync(path.dirname(settingsPath()), { recursive: true });
+    fs.writeFileSync(settingsPath(), JSON.stringify({ subagentPromptCacheTtl: '1h' }));
+
+    assert.throws(() => install_(['p']), /setting "subagentPromptCacheTtl" was changed outside ai-bootstrap/);
+    assert.ok(!exists(LOCK_FILE), 'nothing is written when there are conflicts');
+    assert.equal(JSON.parse(read('.claude/settings.json')).subagentPromptCacheTtl, '1h');
+
+    install_(['p'], { force: true });
+    assert.equal(JSON.parse(read('.claude/settings.json')).subagentPromptCacheTtl, '5m');
+  });
+
+  it('does not remove a key the user changed after install', () => {
+    writeProfile('p', { settings: { subagentPromptCacheTtl: '5m' } });
+    install_(['p']);
+    fs.writeFileSync(settingsPath(), JSON.stringify({ subagentPromptCacheTtl: '1h' }));
+
+    assert.throws(() => uninstall({ cwd, profiles: ['p'], profilesDir: profilesDir() }), ConflictError);
+    assert.equal(JSON.parse(read('.claude/settings.json')).subagentPromptCacheTtl, '1h');
+  });
+
+  it('rejects settings that are not an object or that set hooks', () => {
+    for (const settings of [[], 'x', { hooks: {} }]) {
+      writeProfile('p', { settings });
+      assert.throws(() => plan({ profiles: ['p'], targets: ['claude'], profilesDir: profilesDir() }), /"settings" must be an object|"settings\.hooks" is managed by "hooks"/);
+    }
+  });
+
+  it('leaves a key alone when it already had the wanted value, so uninstall keeps it', () => {
+    writeProfile('p', { settings: { subagentPromptCacheTtl: '5m' } });
+    fs.mkdirSync(path.dirname(settingsPath()), { recursive: true });
+    fs.writeFileSync(settingsPath(), JSON.stringify({ ...userSettings, subagentPromptCacheTtl: '5m' }));
+
+    install_(['p']);
+    assert.deepEqual(readLock(cwd).settings, {});
+    uninstall({ cwd, profiles: ['p'], profilesDir: profilesDir() });
+    assert.deepEqual(JSON.parse(read('.claude/settings.json')), { ...userSettings, subagentPromptCacheTtl: '5m' });
+  });
+
+  it('compares object values regardless of key order', () => {
+    writeProfile('p', { settings: { env: { A: '1', B: '2' } } });
+    install_(['p']);
+    fs.writeFileSync(settingsPath(), JSON.stringify({ env: { B: '2', A: '1' } }));
+
+    assert.doesNotThrow(() => sync_());
+    assert.deepEqual(JSON.parse(read('.claude/settings.json')), { env: { A: '1', B: '2' } });
+  });
+
+  it('refuses a settings file that is not a JSON object', () => {
+    writeProfile('p', { settings: { subagentPromptCacheTtl: '5m' } });
+    fs.mkdirSync(path.dirname(settingsPath()), { recursive: true });
+    fs.writeFileSync(settingsPath(), '[]');
+
+    assert.throws(() => install_(['p']), /not a JSON object/);
+    assert.equal(read('.claude/settings.json'), '[]');
+    assert.ok(!exists(LOCK_FILE));
+  });
+
+  it('reports only the part of the settings file that changed', () => {
+    writeProfile('p', { settings: { subagentPromptCacheTtl: '5m' } });
+    install_(['p']);
+    writeProfile('p', { settings: { subagentPromptCacheTtl: '1h' } });
+    const [change] = sync_().changes;
+    assert.equal(change.hook, false);
+    assert.equal(change.settings, true);
+  });
+});
+
 describe('rules.mjs', () => {
   const script = () => path.join(cwd, '.ai-bootstrap/rules.mjs');
   const run = (args, input) => spawnSync(process.execPath, [script(), ...args], { cwd, input, encoding: 'utf8' });
@@ -267,6 +380,11 @@ describe('profiles', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
     const dirs = fs.readdirSync(path.join(root, 'skills')).map((d) => `skills/${d}`).sort();
     assert.deepEqual([...manifest.skills].sort(), dirs);
+  });
+
+  it('sets the sdlc subagents to a 5 minute prompt cache in .claude/settings.json', () => {
+    install({ cwd, profiles: ['sdlc'], targets: ['claude'] });
+    assert.equal(JSON.parse(read('.claude/settings.json')).subagentPromptCacheTtl, '5m');
   });
 });
 
