@@ -47,6 +47,29 @@ beforeEach(async () => {
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
 describe('install', () => {
+  it('carries existing documentation claims from planning through implementation and review', () => {
+    assert.match(read('.claude/skills/sdlc-plan/SKILL.md'), /Docs impact.*claim.*code.*config/i);
+    assert.match(read('.claude/skills/sdlc-tasks/SKILL.md'), /Done when.*claim.*code.*config/i);
+    assert.match(read('.claude/agents/sdlc-implementer.md'), /compare.*existing claim.*code.*config/i);
+    assert.match(read('.claude/skills/sdlc-implement/SKILL.md'), /Result.*claim.*code.*config/i);
+    assert.match(read('.claude/agents/sdlc-reviewer.md'), /claim.*code.*config/i);
+  });
+
+  it('keeps permission cases, skipped checks and runtime evidence distinct through review', () => {
+    const tasks = read('.claude/skills/sdlc-tasks/SKILL.md');
+    const implementer = read('.claude/agents/sdlc-implementer.md');
+    for (const text of [tasks, implementer]) {
+      assert.match(text, /success.*failure.*missing resource/i);
+      assert.match(text, /out.of.scope.*den/i);
+    }
+    assert.match(implementer, /Result.*skipped.*why/i);
+    assert.match(read('.claude/skills/sdlc-implement/SKILL.md'), /skipped.*required/i);
+    assert.match(read('.claude/agents/sdlc-verifier.md'), /policy.*runtime/i);
+    const reviewer = read('.claude/agents/sdlc-reviewer.md');
+    assert.match(reviewer, /independently.*failure.*scope/i);
+    assert.match(reviewer, /policy.*runtime/i);
+  });
+
   it('registers the subagent hooks for the sdlc agents', () => {
     const { hooks } = JSON.parse(read('.claude/settings.json'));
     assert.equal(hooks.SubagentStart[0].matcher, 'sdlc-explorer|sdlc-implementer|sdlc-verifier|sdlc-reviewer');

@@ -37,10 +37,11 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
    1. `path/file.ext` - what we change.
    2. ...
 
-   Docs impact: the docs from "Docs and conventions" in `code.md` that change with the code (`path` - which sentence), or "none" and the search that showed it.
+   Docs impact: for each behavior change, pair each affected claim from "Docs and conventions" (`path:line`) with the code and configuration that determine it and the expected wording. Include existing docs outside the planned diff. If none, record the search that showed it.
 
    ## Tests
    Which tests we add or change and what they verify.
+   For permission-sensitive changes, trace success and failure paths to the operations and resource scopes they require. Separate local policy assertions from runtime checks. Put checks that require rollout in post-deploy criteria.
 
    ## Acceptance criteria
    - [ ] Verifiable conditions by which the ticket counts as done.
