@@ -19,6 +19,8 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
    - aim for at most 5 files and about 30–40 agent turns per task. If either estimate exceeds that range, split the task into independently verifiable changes. If the work has no safe split, explain why in the plan's "Process notes". Keep related documentation with the code change;
    - the order of tasks is the order of execution: first whatever the others depend on;
    - every change, every "Docs impact" item and every acceptance criterion from the plan lands in at least one task;
+   - for a behavior change, name the affected documentation in "What to do". In "Done when", require each existing claim to agree with the final code and configuration. Name the source locations or carry over the search that found no claims.
+   - for permission-sensitive work, derive "Tests" from success and failure paths, including missing resources. For each path name the operation, resource scope and expected outcome. Include an out-of-scope case that must be denied. In "Done when", distinguish policy assertions from checks that require runtime access.
    - each task's "Done when" agrees with the plan criteria it names in "Link to the plan": read them side by side. If they disagree, settle it with the developer before the task starts;
    - changes to the same files that follow one another are one task unless they must be separate commits: each run re-reads the same files and the plan;
    - a documentation-only change (README, comments) that follows a code task goes into that task's "What to do", unless it must be a separate commit;
@@ -53,7 +55,7 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
    Which items of "Changes" and "Acceptance criteria" it covers.
 
    ## Result
-   Filled in during execution: what was done, changed files, "Test runs" (Red, Green, Subset, Lint, each with command and outcome).
+   Filled in during execution: what was done, evidence for "Done when", skipped checks and reasons, changed files, "Test runs" (Red, Green, Subset, Lint, each with command and outcome).
 
    ## Side findings
    Filled in during execution: what was noticed outside the scope of the task, or "none".
