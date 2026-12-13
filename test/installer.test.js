@@ -152,7 +152,7 @@ describe('rules hook', () => {
     install({ cwd, profiles: ['sdlc'], targets: ['claude'] });
     assert.ok(exists('.ai-bootstrap/hooks/sdlc-hook.mjs'));
     assert.ok(exists('.ai-bootstrap/hooks/lib/guards.mjs'));
-    assert.equal(JSON.parse(read('.claude/settings.json')).hooks.PreToolUse[1].matcher, 'Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit|Agent');
+    assert.equal(JSON.parse(read('.claude/settings.json')).hooks.PreToolUse[1].matcher, 'Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit|Agent|SubagentHandback');
 
     install({ cwd, profiles: [], targets: ['copilot', 'agents-md'] });
     assert.ok(!exists('.ai-bootstrap/hooks'));
@@ -362,6 +362,7 @@ describe('profiles', () => {
 
   it('runs mechanical sdlc subagents on haiku and the rest on sonnet', () => {
     const models = {
+      'sdlc-stage.md': 'sonnet',
       'sdlc-explorer.md': 'haiku',
       'sdlc-verifier.md': 'haiku',
       'sdlc-implementer.md': 'sonnet',

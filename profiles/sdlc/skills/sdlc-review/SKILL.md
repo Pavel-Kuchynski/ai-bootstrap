@@ -16,8 +16,8 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
 
 1. Make sure `verification/preflight.md` has `status: passed`.
 2. Determine the report number N: one more than the latest `final-report-*.md` (the first is `final-report-1.md`).
-3. Hand the review to the `sdlc-reviewer` subagent: pass the path to the ticket folder, the number N, and the path to the previous report if there is one (briefing rules: point 7 of the `sdlc` skill). Repeat reviews are also done by the subagent. On a repeat review, also pass the numbers of the fix tasks: the reviewer checks the previous comments and reviews only the changes those tasks made. If subagents are unavailable, follow its instructions yourself, but in a separate pass, not mixed with development, and tell the developer.
-4. Read `verification/final-report-N.md`.
-   - `status: passed`: the review is passed, move on to `sdlc-ship`.
+3. Request `sdlc-reviewer` with the ticket folder, expected `verification/final-report-N.md`, and previous report path if present (see [Specialist briefs](../sdlc/SKILL.md#specialist-briefs)). On a repeat review also pass the fix task numbers. The reviewer checks previous comments and changes from those tasks. If the specialist is unavailable, report the blocker.
+4. Use the artifact digest for the expected report. If the hook is unavailable, read the report frontmatter first. Inspect the artifact when the status is missing or non-passing.
+   - `status: passed`: move on to `sdlc-ship`. If the digest reports minor comments, carry them over from the "Comments" section for the ship summary.
    - `status: changes-requested`: show the remarks to the developer. Mark remarks the developer disagrees with in the report as "rejected: <reason>". For the rest, create fix tasks (`sdlc-implement`, grouping minor remarks as it says), complete them, go through `sdlc-preflight` (skipped when every fix task changes only docs or comments), and repeat this stage: the result is `final-report-<N+1>.md`.
 5. If remarks remain after three review rounds, stop and discuss with the developer what to do next.

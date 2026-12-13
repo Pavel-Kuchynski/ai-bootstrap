@@ -89,6 +89,21 @@ describe('sdlc hook: ship gate', () => {
     }
   });
 
+  it('applies shipping gates and confirmation to the stage worker', async () => {
+    assert.equal((await bash('git commit -m x', 'sdlc-stage')).decision, 'deny');
+    write('.sdlc/42/verification/preflight.md', doc('passed'));
+    write('.sdlc/42/verification/final-report-1.md', doc('passed'));
+    assert.equal((await bash('git commit -m x', 'sdlc-stage')).decision, 'ask');
+    assert.equal((await writeTool('.sdlc/42/verification/preflight.md', doc('passed'), 'sdlc-stage')).decision, 'deny');
+  });
+
+  it('keeps a stage worker from publishing off the ticket branch', async () => {
+    git('switch', '-q', 'main');
+    const output = await bash('git push', 'sdlc-stage');
+    assert.equal(output.decision, 'deny');
+    assert.match(output.reason, /shipping requires the ticket branch/);
+  });
+
   it('uses the latest review report', async () => {
     write('.sdlc/42/verification/preflight.md', doc('passed'));
     write('.sdlc/42/verification/final-report-1.md', doc('passed'));

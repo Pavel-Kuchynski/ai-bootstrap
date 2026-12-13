@@ -77,6 +77,15 @@ describe('run.mjs process', () => {
     );
   });
 
+  it('adds actual runs to Result without changing other sections or CRLF', () => {
+    write('.sdlc/42/tasks/task2.md', doc('in-progress', '## Result\nWorked.\n\nTest runs:\n- Lint: `old` - exit 0\n\n## Side findings\n- keep\n').replace(/\n/g, '\r\n'));
+    assert.equal(runMjs('Green', '--', 'node -e "console.log(42)"').status, 0);
+    const task = read('.sdlc/42/tasks/task2.md');
+    assert.match(task, /Test runs:\r\n- Green:.*exit 0: 42\r\n- Lint:/);
+    assert.match(task, /## Side findings\r\n- keep/);
+    assert.doesNotMatch(task, /(?<!\r)\n/);
+  });
+
   it('runs but records nothing off a ticket branch', () => {
     git('switch', '-q', 'main');
     const result = runMjs('Subset', '--', 'node -e "0"');
