@@ -26,10 +26,14 @@ export async function loadSkillScript(root, rel) {
 export const loadFacts = (root) => loadSkillScript(root, 'sdlc-preflight/facts.mjs');
 const loadRepomap = (root) => loadSkillScript(root, 'sdlc-discovery/repomap.mjs');
 
+export const TASK_HANDOFF = 'Only sdlc-stage changes task status. Record Result and Test runs, leave frontmatter unchanged and return control to sdlc-stage.';
+
 export async function subagentStart(input, ctx) {
   const { root, ticket } = ctx;
   const type = input.agent_type;
-  if (!ticket || !['sdlc-explorer', 'sdlc-verifier', 'sdlc-reviewer'].includes(type)) return null;
+  if (!ticket) return null;
+  if (type === 'sdlc-implementer') return TASK_HANDOFF;
+  if (!['sdlc-explorer', 'sdlc-verifier', 'sdlc-reviewer'].includes(type)) return null;
   const state = readState(root, ticket);
   const report = latestReport(root, ticket)?.n ?? 0;
   state.agents[input.agent_id ?? type] = { type, started: Date.now(), report };
@@ -122,7 +126,7 @@ export async function subagentStop(input, ctx) {
     const task = facts?.readTasks(root, ticket).find((t) => t.status === 'in-progress');
     if (!task) return null;
     key = `implementer:task${task.n}`;
-    problems = await implementerProblems(facts, root, ticket, task);
+    problems = await taskEvidenceProblems(facts, root, ticket, task);
   } else if (type === 'sdlc-verifier') {
     key = `verifier:${input.agent_id ?? 'run'}`;
     problems = await validateArtifact(root, ticket, 'preflight', run);
@@ -144,7 +148,7 @@ export async function subagentStop(input, ctx) {
 }
 
 // sdlc-implementer, step 6, and sdlc-verifier, step 6: the runs and the rules record of the task.
-async function implementerProblems(facts, root, ticket, task) {
+export async function taskEvidenceProblems(facts, root, ticket, task) {
   const problems = [];
   const hasResult = facts.hasTaskResult(task.result);
   if (!hasResult) problems.push(`the "Result" section of tasks/task${task.n}.md is empty apart from template text and test evidence; write what changed`);
@@ -176,6 +180,12 @@ function formatRuns(runs) {
   return `Test runs: ${Object.entries(runs).map(([kind, count]) => `${kind} ${count}`).join(', ')}`;
 }
 
+// Only the output header identifies the task. A fix brief can also mention completed tasks.
+export function briefArtifact(prompt, ticket) {
+  const match = prompt?.match(/^SDLC artifact:[ \t]+\.sdlc\/(\d+)\/([^\s]+)[ \t]*$/m);
+  return ticket && match?.[1] === ticket ? match[2] : null;
+}
+
 // PostToolUse runs in the foreground Agent caller. SubagentStop sends its output to the worker.
 export async function subagentDigest(input, ctx) {
   const { subagent_type: type, prompt, run_in_background: background } = input.tool_input ?? {};
@@ -186,11 +196,10 @@ export async function subagentDigest(input, ctx) {
     'sdlc-reviewer': /^verification\/final-report-\d+\.md$/,
   }[type];
   if (!(expected instanceof RegExp) || background || input.tool_response?.isError || typeof prompt !== 'string') return null;
-  const match = prompt.match(/^SDLC artifact:[ \t]+\.sdlc\/(\d+)\/([^\s]+)[ \t]*$/m);
   const ticket = ctx.ticket;
-  if (!ticket || match?.[1] !== ticket || !expected.test(match[2])) return null;
+  const artifact = briefArtifact(prompt, ticket);
+  if (!artifact || !expected.test(artifact)) return null;
 
-  const artifact = match[2];
   const label = `.sdlc/${ticket}/${artifact}`;
   const text = readArtifact(ctx.root, ticket, artifact);
   const artifactStatus = status(text);

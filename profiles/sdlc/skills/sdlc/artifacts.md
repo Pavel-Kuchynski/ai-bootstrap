@@ -15,7 +15,7 @@ All artifacts of a ticket live in `.sdlc/<TICKET>/`, where `<TICKET>` is the Git
 .sdlc/_repo/map.md                 # the code map, shared by all tickets (see "Code map")
 ```
 
-- Every file has frontmatter with the `ticket` and `status` fields. The orchestrator (the `sdlc` skill) uses the statuses to decide which stage to continue from. Update the status as soon as it changes.
+- Every file has frontmatter with the `ticket` and `status` fields. The orchestrator (the `sdlc` skill) uses the statuses to decide which stage to continue from. After task creation, only `sdlc-stage` running `sdlc-implement` changes task status. The implementer records Result and Test runs and returns control for verification.
 - Write in English, briefly and to the point. Give code references as `path/to/file.ext:line` and name the function or symbol next to them: line numbers go stale as soon as the code changes.
 - Preserve the artifacts of completed stages. The verifier and `sdlc-postdeploy` update the acceptance-criteria checkboxes in `plan.md`. The stage worker records dated working constraints and process notes, including side-finding decisions. If the plan changes after approval, add a "Plan changes" section with the date and reason. Keep the original "Changes" section as the approved list of edits.
 - Artifacts belong to whoever creates them (see the matrix below). The orchestrator does not edit other people's artifacts, especially `preflight.md` and `final-report-N.md`: if a result is wrong, it relaunches the subagent.

@@ -49,7 +49,7 @@ afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 describe('install', () => {
   it('registers the subagent hooks for the sdlc agents', () => {
     const { hooks } = JSON.parse(read('.claude/settings.json'));
-    assert.equal(hooks.SubagentStart[0].matcher, 'sdlc-explorer|sdlc-verifier|sdlc-reviewer');
+    assert.equal(hooks.SubagentStart[0].matcher, 'sdlc-explorer|sdlc-implementer|sdlc-verifier|sdlc-reviewer');
     assert.equal(hooks.SubagentStop[0].matcher, 'sdlc-explorer|sdlc-implementer|sdlc-verifier|sdlc-reviewer|sdlc-stage');
     assert.match(hooks.SubagentStop[0].hooks[0].command, /sdlc-hook\.mjs" SubagentStop$/);
     assert.equal(hooks.PostToolUse[0].matcher, 'Agent|Task');
@@ -124,6 +124,10 @@ describe('specialist handoff', () => {
   } });
 
   const taskPath = '.sdlc/42/tasks/task1.md';
+  const finish = async (file_path) => (await event('PreToolUse', {
+    agent_type: 'sdlc-stage', tool_name: 'Edit',
+    tool_input: { file_path, old_string: 'status: in-progress', new_string: 'status: done' },
+  }))?.hookSpecificOutput;
   const taskDigest = async () => (await digest({
     subagent_type: 'sdlc-implementer', prompt: `SDLC artifact: ${taskPath}`,
   })).hookSpecificOutput.additionalContext;
@@ -132,6 +136,20 @@ describe('specialist handoff', () => {
     assert.ok(line?.includes(taskPath + '#result'), `${kind} relay should point to the task Result`);
     return line;
   };
+
+  it('names the status writer in implementation, retry and fix briefs and at implementer launch', async () => {
+    const instruction = (await start('sdlc-implementer')).hookSpecificOutput.additionalContext;
+    assert.match(instruction, /sdlc-stage.*status.*Result.*Test runs.*return/i);
+    const orchestrator = read('.claude/skills/sdlc/SKILL.md');
+    assert.ok(orchestrator.includes(instruction));
+    assert.match(orchestrator, /implementation and fix-round brief.*sdlc-stage.*task status/i);
+    assert.match(read('.claude/agents/sdlc-implementer.md'), /sdlc-stage.*changes task status.*Never edit frontmatter/i);
+    assert.match(read('.claude/agents/sdlc-stage.md'), /resume.*skip .*done.*check.*Result/i);
+    assert.match(read('.claude/skills/sdlc-implement/SKILL.md'), /every.*brief.*fix.*retr.*sdlc-stage/i);
+    for (const skill of ['sdlc-preflight', 'sdlc-review']) {
+      assert.match(read(`.claude/skills/${skill}/SKILL.md`), /fix.*sdlc-stage.*status/i);
+    }
+  });
 
   it('keeps the routine report and relay short while the task retains the evidence', async () => {
     const result = fullResult();
@@ -146,6 +164,8 @@ describe('specialist handoff', () => {
     assert.doesNotMatch([example, relay, summary].join('\n'), /pytest|ruff/);
     assert.equal(await stop('sdlc-implementer'), null);
     assert.ok(read(taskPath).includes(result));
+    assert.match(read(taskPath), /status: in-progress/);
+    assert.equal(await finish(taskPath), undefined);
   });
 
   it('calls out missing Green evidence while the task stays in progress', async () => {
@@ -153,7 +173,28 @@ describe('specialist handoff', () => {
     ledger([['Red', 1], ['Subset', 0], ['Lint', 0]]);
     assert.match(await taskDigest(), /Status: in-progress\nTest runs: Red 1, Green 0/);
     assert.match((await stop('sdlc-implementer')).reason, /no Green run/);
+    assert.match((await finish(taskPath)).permissionDecisionReason, /no Green run/);
     assert.match(relayExample('Incomplete'), /Green.*request.*evidence/i);
+  });
+
+  it('checks evidence for the fix task and resumes past it after the stage marks it done', async () => {
+    write('.sdlc/42/discovery/issue.md', 'Export');
+    write(taskPath, task('done', { result: fullResult() }));
+    allRuns();
+    const fix = '.sdlc/42/tasks/task2.md';
+    write(fix, task('in-progress', { tests: 'none', result: 'Fixed export docs.\nTest runs:\n- Lint: `check` - clean\n' })
+      .replace('task: 1', 'task: 2').replace('# Task 1: export', '# Task 2: fix verification/final-report-1.md'));
+    const { ticketStatus } = await import(pathToFileURL(path.join(root, '.claude/skills/sdlc/status.mjs')).href);
+    assert.deepEqual(ticketStatus(root, '42').tasks.next, { n: 2, status: 'in-progress' });
+    assert.match((await finish(fix)).permissionDecisionReason, /no Lint run for this task/);
+    fs.appendFileSync(path.join(root, '.sdlc/42/ledger.jsonl'), '{"task":2,"kind":"Lint","command":"check","exit":0}\n');
+    assert.equal(await stop('sdlc-implementer'), null);
+    assert.match(read(fix), /status: in-progress/);
+    assert.equal(await finish(fix), undefined);
+    write(fix, read(fix).replace('status: in-progress', 'status: done'));
+    const resumed = ticketStatus(root, '42');
+    assert.equal(resumed.tasks.next, null);
+    assert.equal(resumed.stage, 7);
   });
 
   it('leaves a blocked task in progress with the access request in Result', async () => {
