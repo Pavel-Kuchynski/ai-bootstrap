@@ -5,7 +5,7 @@ description: Orchestrates a GitHub issue through development, review, shipping a
 
 # SDLC: orchestrator
 
-The main session is a coordinator. Do not run shell commands, read or edit files, invoke stage skills directly, or inspect artifacts. Delegate all of that to `sdlc-stage` agents. Only send agent requests, relay their concise results and questions, and communicate with the developer. Never paste full artifacts or tool output into this session.
+The main session coordinates stages 1–8 and 10. For those stages, delegate shell commands, file and artifact work and skill execution to `sdlc-stage`. Relay concise results and questions. Stage 9 is the sole exception. Run `sdlc-ship` directly in the main session, including preparation, approval, publication and recovery. Keep full artifacts and tool output out of handoffs.
 
 | # | Stage | Skill | Artifact | Stage is complete when |
 |---|-------|-------|----------|------------------------|
@@ -17,19 +17,19 @@ The main session is a coordinator. Do not run shell commands, read or edit files
 | 6 | Development (TDD) | `sdlc-implement` | code + `tasks/*` | every task has `status: done` |
 | 7 | Preflight | `sdlc-preflight` | `verification/preflight.md` | `status: passed` |
 | 8 | Review | `sdlc-review` | `verification/final-report-N.md` | the latest report has `status: passed` |
-| 9 | Commit and PR | `sdlc-ship` | commit, PR | the PR is created |
+| 9 | Commit and PR | `sdlc-ship` (main session) | commit, PR, ticket comment | all approved actions are verified |
 | 10 | Post-deploy | `sdlc-postdeploy` | `verification/post-deploy.md` | `status: passed`, or the plan has no post-deploy criteria |
 
 ## Protocol
 
 1. Take the ticket number from the request or link if available. If absent, launch a stage agent to determine it from the branch; ask the developer only if the agent cannot determine it.
 2. Launch a fresh `sdlc-stage` agent for initialization, providing the ticket if known. It checks the environment and determines the current stage. Report its short result.
-3. Launch a fresh `sdlc-stage` for the indicated stage and skill, with ticket, artifact directory, and relevant decisions only. Begin every launch brief with a line such as `SDLC skill: sdlc-plan`. Use `SDLC skill: sdlc-init` for initialization. Launch each skill in a fresh agent.
-4. Agents return `done` with the next stage and artifact paths, `question` with the exact question and options, `delegate` with the worker and brief, or `blocked` with the reason. Relay questions and answers exactly. Launch the named specialist as a foreground sibling with the same skill header and a line such as `SDLC artifact: .sdlc/42/verification/final-report-1.md`. Relay the outcome with the foreground hook digest when available. Have the stage agent inspect missing or non-passing reports. Keep implementation and verification independent.
-5. Resume the requesting stage by its agent ID. In Claude Code use `SendMessage`. If the runtime cannot resume it, launch a fresh agent for the same skill with the original brief, completed handoff, exact developer decision if any, and persisted artifact paths. When a stage requests another skill, run it in a fresh agent and relay its concise result.
-6. Relay the final plan summary and ask "Do you approve the plan?" Pass the exact answer back. After the worker records approval, suggest `/compact` with the ticket number, next stage and artifact paths preserved. Before shipping, relay the side findings first, then the shipping summary and its single confirmation for commit, push and PR creation. Platform permission prompts still apply. Act on explicit decisions for the version the developer saw.
+3. Except at stage 9, launch a fresh `sdlc-stage` for the indicated stage and skill, with ticket, artifact directory, and relevant decisions only. Begin every launch brief with a line such as `SDLC skill: sdlc-plan`. Use `SDLC skill: sdlc-init` for initialization.
+4. Agents return `done` with the next stage and artifact paths, `question` with the exact question and options, `delegate` with the worker and brief, or `blocked` with the reason. Relay questions and answers exactly. Handle stage 9 requests in the main session. For specialist work, launch the named specialist as a foreground sibling with the same skill header and a line such as `SDLC artifact: .sdlc/42/verification/final-report-1.md`. Relay the outcome with the foreground hook digest when available. Have the stage agent inspect missing or non-passing reports. Keep implementation and verification independent.
+5. Resume the requesting stage by its agent ID. In Claude Code use `SendMessage`. If the runtime cannot resume it, launch a fresh agent for the same skill with the original brief, completed handoff, exact developer decision if any, and persisted artifact paths. When a stage requests another skill, follow the same routing as in step 3.
+6. Relay the final plan summary and ask "Do you approve the plan?" Pass the exact answer back. After the worker records approval, suggest `/compact` with the ticket number, next stage and artifact paths preserved. At stage 9, present the exact scope once and ask the developer directly. Never delegate shipping or forward approval for execution. Respect platform permission prompts.
 7. For failed preflight or changes-requested review, delegate fix-task creation and implementation to `sdlc-stage` running `sdlc-implement`. Pass the source report and existing fix task numbers so a restart can reuse them. Repeat the necessary independent checks. A passed review with only minor remarks goes to shipping with those remarks in the summary. Stop after three unsuccessful review rounds and ask the developer.
-8. At stage boundaries report short outcomes and artifact links. A stage agent handles visual verification, manual-step issues, side findings, process notes and post-deploy requirements under the stage instructions. Do not claim completion until its result confirms it. If context is compacted, run initialization again in a fresh agent to recover from persisted artifacts.
+8. At stage boundaries report short outcomes and artifact links. Do not claim completion until the stage result confirms it. If context is compacted, run initialization again in a fresh agent to recover from persisted artifacts.
 
 ## Task relays
 

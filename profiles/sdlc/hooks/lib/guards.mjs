@@ -92,6 +92,15 @@ async function shellChecks(line, ctx) {
       found.push(deny('ship-branch', 'shipping requires the ticket branch and its .sdlc ticket artifacts. Check the branch before publishing.'));
       continue;
     }
+    // Stage 10 can open a follow-up for a criterion left unchecked in its report.
+    if (isSdlc(ctx.agent)) {
+      const followUp = gh?.group === 'issue' && gh.action === 'create' && ctx.agent === 'sdlc-stage'
+        && ctx.ticket && readArtifact(ctx.root, ctx.ticket, 'verification/post-deploy.md');
+      if (ships || stages || (gh?.group === 'issue' && ['create', 'comment'].includes(gh.action) && !followUp)) {
+        found.push(deny('ship-executor', 'only the main session can publish at stage 9. Return to the main session for direct developer approval.'));
+        continue;
+      }
+    }
     if (!ctx.root || !ctx.ticket) continue;
     if (ships) found.push(...shipGate(ctx), shipConfirmation(git, gh, ctx.ticket));
     if (git?.sub === 'commit') found.push(...(await findingsGate(ctx)));
@@ -130,14 +139,13 @@ function shipGate({ root, ticket }) {
   return missing.length ? [deny('ship-gate', `ticket ${ticket} is not ready to ship: ${missing.join('; ')}. Finish stages 7 and 8 first.`)] : [];
 }
 
-// sdlc skill, step 5: the commit, the push and the PR wait for the developer's confirmation, so the
-// permission prompt asks them.
+// Platform permissions still apply after direct approval in the main session.
 function shipConfirmation(git, gh, ticket) {
   const what = git ? `\`git ${git.sub}\`` : '`gh pr create`';
   return ask('ship-confirmation', `${what} for ticket ${ticket}. Allow only if you have seen the summary (changed files, test results, review report, commit and PR texts) and want it published.`);
 }
 
-// sdlc-ship, step 4: stage only the files the tasks changed, never .sdlc/.
+// Stage only the files the tasks changed, never .sdlc/.
 function stagingGate(git, { root, cwd }) {
   if (git.sub === 'commit') return [deny('staging', '`git commit -a` stages every tracked change. Stage the files the tasks changed with `git add <files>`, then commit.')];
   const paths = git.args.filter((a) => !a.startsWith('-'));
@@ -147,7 +155,7 @@ function stagingGate(git, { root, cwd }) {
   return sdlc.length ? [deny('staging', `\`${sdlc.join(' ')}\` is under .sdlc/, which is never committed unless the developer asked for it.`)] : [];
 }
 
-// sdlc-ship, step 2: the commit, PR and issue texts are public.
+// The commit, PR and issue texts are public.
 function exposureScan(line, files, { cwd }) {
   const texts = [line, ...files.map((f) => (fs.existsSync(path.resolve(cwd, f)) ? fs.readFileSync(path.resolve(cwd, f), 'utf8') : ''))];
   const hits = EXPOSURE.filter(([, re]) => texts.some((t) => re.test(t))).map(([what]) => what);
@@ -258,6 +266,9 @@ async function agentChecks(toolInput, ctx) {
   if (!isSdlc(type)) return [];
   const found = [];
   if (toolInput.model) found.push(deny('model-override', `do not override the model of ${type}: the \`model\` in its agent file decides. Launch it again without \`model\`.`));
+  if (/^SDLC skill:[ \t]+sdlc-ship[ \t]*$/m.test(toolInput.prompt ?? '')) {
+    found.push(deny('ship-executor', 'run sdlc-ship directly in the main session so the executor receives developer approval first-hand.'));
+  }
   if (!ctx.root || type === 'sdlc-stage') return found;
   const branchTicket = ctx.branch.match(BRANCH_TICKET)?.[1];
   const named = [...String(toolInput.prompt ?? '').matchAll(/\.sdlc[\\/]+(\d+)/g)].map((m) => m[1]);
