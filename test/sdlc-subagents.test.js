@@ -120,6 +120,58 @@ describe('implementer stop', () => {
     assert.match((await stop('sdlc-implementer')).reason, /"Rules applied" does not match[\s\S]*task 1 `src\/a\.py`: script python; /);
   });
 
+  it('agrees on SQS rules for CDK tests, handlers and mixed files from planning through preflight', async () => {
+    const stack = 'infra/tests/test_stack.py';
+    const handler = 'src/worker.py';
+    const mixed = 'infra/tests/test_mixed.py';
+    const fixture = 'tests/events.py';
+    const cdk = `from aws_cdk import aws_sqs as sqs
+
+def test_queue(stack, template):
+    sqs.Queue(stack, "Jobs")
+    template.resource_count_is("AWS::SQS::Queue", 1)
+`;
+    const worker = `def lambda_handler(event, context):
+    for record in event["Records"]:
+        process(record["body"])
+`;
+    write(stack, cdk);
+    write(handler, worker);
+    write(mixed, cdk + '\n' + worker);
+    write(fixture, 'EMPTY_EVENT = {"Records": []}\n');
+    const plan = (...files) => spawnSync(process.execPath, ['.ai-bootstrap/rules.mjs', ...files], { cwd: root, encoding: 'utf8' }).stdout;
+    assert.doesNotMatch(plan(stack), /^## SQS-triggered Lambdas/m);
+    assert.match(plan(handler), /^## SQS-triggered Lambdas/m);
+    const review = /Review.*test_mixed\.py.*python-lambda-sqs.*CDK.*Records/i;
+    const advisory = /Review.*events\.py.*python-lambda-sqs.*advisory.*Records/i;
+    const output = plan(stack, handler, mixed, fixture);
+    assert.match(output, review);
+    assert.match(output, advisory);
+
+    const lines = [stack, fixture, handler, mixed].map(names);
+    for (const line of lines.slice(0, 2)) assert.doesNotMatch(line, /python-lambda-sqs/);
+    assert.match(lines[0], /python-testing/);
+    for (const line of lines.slice(2)) assert.match(line, /; python-lambda-sqs(?:;|$)/);
+    const result = fullResult().replace('\n\nTest runs:', '\n- ' + lines.join('\n- ') + '\n\nTest runs:');
+    write('.sdlc/42/tasks/task1.md', task('in-progress', { result }));
+    allRuns();
+    assert.equal(await stop('sdlc-implementer'), null);
+    const facts = (await start('sdlc-verifier')).hookSpecificOutput.additionalContext;
+    assert.match(facts, /## Rule-name gaps\n- none/);
+    assert.match(facts, review);
+    assert.match(facts, advisory);
+    assert.match((await start('sdlc-reviewer')).hookSpecificOutput.additionalContext, review);
+
+    write('.sdlc/42/tasks/task1.md', task('in-progress', { result: result.replaceAll('; python-lambda-sqs', '') }));
+    const missing = (await start('sdlc-verifier')).hookSpecificOutput.additionalContext;
+    assert.match(missing, /task 1 .*worker\.py.*script .*python-lambda-sqs/);
+    assert.match(missing, /task 1 .*test_mixed\.py.*script .*python-lambda-sqs/);
+    assert.doesNotMatch(missing, /task 1 .*(?:test_stack|events)\.py.*script/);
+    const blocked = await stop('sdlc-implementer');
+    assert.equal(blocked.decision, 'block');
+    assert.match(blocked.reason, /"Rules applied" does not match/);
+  });
+
   it('lets a complete task through', async () => {
     write('.sdlc/42/tasks/task1.md', task('in-progress', { result: fullResult() }));
     allRuns();

@@ -103,12 +103,12 @@ async function reviewerContext(root, ticket, f, n, facts) {
   if (!files.length || !fs.existsSync(rulesPath)) return lines.join('\n');
   const rules = await import(pathToFileURL(rulesPath).href);
   const all = rules.loadRules();
-  const matched = rules.matchRules(files.map((file) => path.join(root, file)), all, root);
-  const text = matched.length ? rules.render(matched, files) : 'No file-specific rules apply to these files.';
+  const { matched, reviews } = rules.resolveRules(files, all, root);
+  const text = rules.render(matched, files, reviews);
   if (text.length <= MAX_RULES_CONTEXT) {
     lines.push('', 'The output of rules.mjs for these files follows; do not run it again.', '', text);
   } else {
-    lines.push('', 'Rule names per file (the texts are too long to inject; run rules.mjs as your instructions say):', rules.renderNames(all, files, root));
+    lines.push('', 'Rule names per file (the texts are too long to inject; run rules.mjs as your instructions say):', rules.renderNames(all, files, root), ...reviews);
   }
   return lines.join('\n');
 }

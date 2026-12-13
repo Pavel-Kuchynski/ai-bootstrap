@@ -33,10 +33,33 @@ export function readContent(abs) {
   }
 }
 
-// Paths are matched relative to the repository root. A glob without "/" also matches the
-// file name in any directory, so "*.ts" behaves like "**/*.ts". A rule with `contains` applies
-// only to files whose content matches it, and to files with no content yet (about to be created).
-export function matchRules(files, rules, cwd = process.cwd(), contentOf = readContent) {
+// The SQS rule's contains pattern finds candidates. Queue mentions alone say nothing about
+// the consumer, and other event sources also use Records. Keep uncertain evidence visible.
+function sqsDecision(text) {
+  const records = /["']Records["']/.test(text);
+  const typed = /\b(?:SQSEvent|SQSRecord)\b/.test(text);
+  const handler = /^\s*(?:async\s+)?def\s+(?!test_)(?:(?:\w+_)?handler\s*\(|\w+\s*\(\s*event\b)/m.test(text);
+  const typedHandler = /\bdef\s+(?!test_)\w+\s*\(\s*\w+\s*:\s*SQSEvent\b/.test(text);
+  const readsRecords = /(?:\[|\.get\()\s*["']Records["']/.test(text);
+  const payload = readsRecords && /["']body["']/.test(text);
+  const explicit = /\b(?:aws:sqs|batchItemFailures|sqs_handler)\b/.test(text);
+  const applies = typedHandler || payload || (handler && (readsRecords || typed || explicit));
+  const signal = records ? 'Records' : typed ? 'SQS event type' : 'SQS reference';
+  if (applies && /\b(?:aws_cdk|aws_sqs|AWS::SQS::Queue)\b/.test(text)) {
+    return { applies, reason: `CDK infrastructure and handler evidence (${signal}) coexist. Check the consumer code.` };
+  }
+  if (applies && !payload && !typed && !explicit) {
+    return { applies, reason: 'The handler reads Records without an SQS-specific marker. Check the event source.' };
+  }
+  if (!applies && (records || typed || handler)) {
+    return { applies, reason: `${signal} alone does not establish an SQS consumer. Check the event source.` };
+  }
+  return { applies };
+}
+
+// Paths are relative to the repository root. A glob without "/" also matches the file name
+// in any directory. Unknown content still gets all path matches before the first write.
+export function resolveRules(files, rules, cwd = process.cwd(), contentOf = readContent) {
   const targets = files
     .map((f) => ({ abs: path.resolve(cwd, f), rel: path.relative(ROOT, path.resolve(cwd, f)).split(path.sep).join('/') }))
     .filter(({ rel }) => rel && !rel.startsWith('../') && !path.isAbsolute(rel));
@@ -45,17 +68,31 @@ export function matchRules(files, rules, cwd = process.cwd(), contentOf = readCo
     if (!contents.has(abs)) contents.set(abs, contentOf(abs));
     return contents.get(abs);
   };
-  return rules.filter((rule) =>
-    targets.some(({ abs, rel }) => {
+  const reviews = [];
+  const matched = rules.filter((rule) => {
+    let applies = false;
+    for (const { abs, rel } of targets) {
       const inPath = rule.paths.some((glob) => {
         const re = globToRegExp(glob);
         return re.test(rel) || (!glob.includes('/') && re.test(path.posix.basename(rel)));
       });
-      if (!inPath || !rule.contains) return inPath;
+      if (!inPath) continue;
+      if (!rule.contains) return true;
       const text = content(abs);
-      return text === null || new RegExp(rule.contains).test(text);
-    }),
-  );
+      if (text !== null && !new RegExp(rule.contains).test(text)) continue;
+      if (rule.name !== 'python-lambda-sqs') return true;
+      // Check every candidate even after a match, so a later file's review note survives.
+      const decision = text === null ? { applies: true } : sqsDecision(text);
+      if (decision.reason) reviews.push(`Review \`${rel}\` for \`${rule.name}\` (${decision.applies ? 'required' : 'advisory'}). ${decision.reason}`);
+      applies ||= decision.applies;
+    }
+    return applies;
+  });
+  return { matched, reviews };
+}
+
+export function matchRules(...args) {
+  return resolveRules(...args).matched;
 }
 
 export function globToRegExp(glob) {
@@ -89,9 +126,9 @@ function globSource(glob) {
   return re;
 }
 
-export function render(rules, files) {
-  const header = `Project rules for ${files.map((f) => `\`${f}\``).join(', ')} (follow them in this change):`;
-  return [header, ...rules.map((r) => r.body.trim())].join('\n\n');
+export function render(rules, files, reviews = []) {
+  const header = rules.length ? `Project rules for ${files.map((f) => `\`${f}\``).join(', ')} (follow them in this change):` : 'No file-specific rules apply to these files.';
+  return [header, ...reviews, ...rules.map((r) => r.body.trim())].join('\n\n');
 }
 
 // One line per file, so a task's "Rules applied" record can be compared with it line by line.
@@ -182,11 +219,12 @@ function decide(input) {
   }
 
   const files = filesFromHookInput(input);
-  const fresh = matchRules(files, loadRules(), cwd, editContent(toolInput)).filter((r) => !(seen ?? []).includes(r.name));
+  const { matched, reviews } = resolveRules(files, loadRules(), cwd, editContent(toolInput));
+  const fresh = matched.filter((r) => !(seen ?? []).includes(r.name));
   if (!fresh.length) return {};
   const names = fresh.map((r) => r.name);
   const shown = files.map((f) => path.relative(ROOT, path.resolve(cwd, f)).split(path.sep).join('/'));
-  const text = render(fresh, shown);
+  const text = render(fresh, shown, reviews);
   if (text.length <= MAX_CONTEXT) {
     markSeen(fresh);
     return { output: { hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: text } }, result: { check: 'rules', decision: 'context', rules: names, size: text.length } };
@@ -221,7 +259,8 @@ function check(rules) {
     return 1;
   }
   const files = listed.stdout.split('\0').filter(Boolean);
-  const unmatched = rules.filter((rule) => !matchRules(files.map((f) => path.join(ROOT, f)), [rule], ROOT).length);
+  // Unlike planning, this needs only the first hit, even for rules with per-file review notes.
+  const unmatched = rules.filter((rule) => !files.some((file) => matchRules([file], [rule], ROOT).length));
   console.log(`${rules.length - unmatched.length} of ${rules.length} rules match at least one file of this repository (${files.length} files checked).`);
   if (unmatched.length) {
     console.log('No file in this repository matches:');
@@ -245,8 +284,8 @@ function cli(args) {
     console.error('usage: node .ai-bootstrap/rules.mjs <file...> | --names <file...> | --list | --check | --hook');
     return 1;
   }
-  const matched = matchRules(args, rules);
-  console.log(matched.length ? render(matched, args) : 'No file-specific rules apply to these files.');
+  const { matched, reviews } = resolveRules(args, rules);
+  console.log(render(matched, args, reviews));
   return 0;
 }
 
