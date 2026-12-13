@@ -221,7 +221,7 @@ describe('verifier', () => {
     write('.sdlc/42/verification/preflight.md', preflight('passed', '- [ ] Task 1: export — not done'));
     const { reason } = await stop('sdlc-verifier', 'sdlc-verifier-2');
     assert.match(reason, /`status: passed` with unchecked items in "Tasks"/);
-    assert.match(reason, /plan\.md still has 1 unchecked pre-deploy criteria/);
+    assert.match(reason, /plan\.md:7 .*unchecked pre-deploy criterion/);
 
     write('.sdlc/42/plan.md', read('.sdlc/42/plan.md').replace('- [ ] export', '- [x] export'));
     write('.sdlc/42/verification/preflight.md', preflight('passed'));

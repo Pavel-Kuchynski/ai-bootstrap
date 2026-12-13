@@ -22,6 +22,8 @@ All artifacts of a ticket live in `.sdlc/<TICKET>/`, where `<TICKET>` is the Git
 
 ## Specialist handoffs
 
+In Claude Code, the explorer and verifier run `node .ai-bootstrap/hooks/validate.mjs <discovery|preflight> <TICKET>` from the repository root before drafting a handoff. The command reads the saved files and reports all detected problems together. Exit code 0 means the artifact is consistent, 1 means it needs corrections and 2 means the command could not run. Validation leaves files and retry counts unchanged. The submission hook repeats the checks and verifies freshness against the agent's start time.
+
 Keep the full evidence in the artifact. For routine success, aim for at most 1,000 characters in the message. Identify the ticket and task or stage, outcome, evidence path and section, skipped or failed checks (why and any retry outcome, or "none"), and next action. Leave file lists, command logs and rule lists in the artifact.
 
 Always include the information needed to decide or act, even beyond the target. For questions, blockers, review findings and authorization requests, preserve the relevant evidence, impact, options and exact decision needed. Flag missing evidence explicitly. Never report blocked or incomplete work as successful.

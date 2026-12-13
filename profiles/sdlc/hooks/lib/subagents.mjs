@@ -125,13 +125,13 @@ export async function subagentStop(input, ctx) {
     problems = await implementerProblems(facts, root, ticket, task);
   } else if (type === 'sdlc-verifier') {
     key = `verifier:${input.agent_id ?? 'run'}`;
-    problems = verifierProblems(root, ticket, run);
+    problems = await validateArtifact(root, ticket, 'preflight', run);
   } else if (type === 'sdlc-reviewer') {
     key = `reviewer:${input.agent_id ?? 'run'}`;
     problems = reviewerProblems(root, ticket, run);
   } else if (type === 'sdlc-explorer') {
     key = `explorer:${input.agent_id ?? 'run'}`;
-    problems = explorerProblems(root, ticket, run, await loadFacts(root), await loadRepomap(root));
+    problems = await validateArtifact(root, ticket, 'discovery', run);
   } else {
     return null;
   }
@@ -233,67 +233,104 @@ function sectionOf(text, title) {
 const missingSections = (text, titles) => titles.filter((t) => sectionOf(text, t) === null);
 const fresh = (root, ticket, artifact, run) => !run || fs.statSync(path.join(root, '.sdlc', ticket, artifact)).mtimeMs >= run.started - 1000;
 
-// sdlc-verifier, steps 9-10.
-function verifierProblems(root, ticket, run) {
-  const text = readArtifact(root, ticket, 'verification/preflight.md');
-  if (text === null) return ['verification/preflight.md was not written'];
-  if (!fresh(root, ticket, 'verification/preflight.md', run)) return ['verification/preflight.md was not rewritten in this run'];
+// Read-only. Only a submission has a run start time and consumes a retry in subagentStop.
+export async function validateArtifact(root, ticket, stage, run) {
+  const discovery = stage === 'discovery';
+  const artifact = discovery ? 'discovery/code.md' : 'verification/preflight.md';
+  const file = `.sdlc/${ticket}/${artifact}`;
+  const text = readArtifact(root, ticket, artifact);
+  if (text === null) return [`${file} was not written. Create it from the ${stage} template.`];
   const problems = [];
+  if (!fresh(root, ticket, artifact, run)) problems.push(`${file} was not rewritten in this run. Update it with the current evidence.`);
+  const fm = frontmatter(text);
   const s = status(text);
-  if (!['passed', 'failed'].includes(s)) problems.push(`preflight.md has \`status: ${s ?? '(none)'}\`; it must be passed or failed`);
-  if (frontmatter(text).match(/^ticket:\s*(\S+)/m)?.[1] !== ticket) problems.push(`preflight.md frontmatter must have \`ticket: ${ticket}\``);
-  const missing = missingSections(text, PREFLIGHT_SECTIONS);
-  if (missing.length) problems.push(`preflight.md lacks the sections ${missing.map((m) => `"${m}"`).join(', ')}`);
-  if (s === 'passed') {
-    const open = ['Tasks', 'Acceptance criteria'].filter((t) => /^\s*[-*]\s*\[ \]/m.test(sectionOf(text, t) ?? ''));
-    if (open.length) problems.push(`\`status: passed\` with unchecked items in ${open.map((o) => `"${o}"`).join(' and ')}: set failed, or check what is confirmed`);
-    const plan = readArtifact(root, ticket, 'plan.md') ?? '';
-    const unticked = (sectionOf(plan, 'Acceptance criteria') ?? '').split('\n').filter((l) => /^\s*[-*]\s*\[ \]/.test(l) && !/\(post-deploy/i.test(l));
-    if (unticked.length) problems.push(`\`status: passed\`, but plan.md still has ${unticked.length} unchecked pre-deploy criteria: tick the confirmed ones (step 10)`);
+  if (fm.match(/^ticket:[ \t]*(\S+)/m)?.[1] !== ticket) {
+    problems.push(`${location(file, fm, /^ticket:/)} frontmatter must have \`ticket: ${ticket}\``);
+  }
+  const statuses = discovery ? ['done'] : ['passed', 'failed'];
+  if (!statuses.includes(s)) {
+    problems.push(`${location(file, fm, /^status:/)} has \`status: ${s ?? '(none)'}\`. Use ${statuses.map((value) => `\`status: ${value}\``).join(' or ')}.`);
+  }
+  const missing = missingSections(text, discovery ? EXPLORER_SECTIONS : PREFLIGHT_SECTIONS);
+  if (missing.length) problems.push(`${file} lacks the sections ${missing.map((m) => `"${m}"`).join(', ')}. Use level-two headings such as \`## ${missing[0]}\`.`);
+
+  const facts = await loadFacts(root);
+  if (!facts) problems.push('Restore .claude/skills/sdlc-preflight/facts.mjs to validate the ticket.');
+  else if (discovery) problems.push(...explorerProblems(root, file, text, facts, await loadRepomap(root)));
+  else if (s === 'passed') problems.push(...verifierProblems(root, ticket, file, text, facts));
+  return problems;
+}
+
+function location(file, text, pattern) {
+  const line = text.split(/\r?\n/).findIndex((l) => pattern.test(l)) + 1;
+  return line ? `${file}:${line}` : file;
+}
+
+// A failed verdict may have causes outside the checklist, such as an unexpected test failure.
+function verifierProblems(root, ticket, file, text, facts) {
+  const problems = [];
+  const fix = 'Set `status: failed` in preflight.md or mark only confirmed items `[x]`.';
+  for (const title of ['Tasks', 'Acceptance criteria']) {
+    for (const item of facts.checklist(text, title)) {
+      if (!item.done && !item.postDeploy) problems.push(`${file}:${item.line} \`status: passed\` with unchecked items in "${title}". ${fix}`);
+    }
+  }
+  const plan = readArtifact(root, ticket, 'plan.md');
+  const criteria = facts.checklist(plan ?? '', 'Acceptance criteria');
+  const planFile = `.sdlc/${ticket}/plan.md`;
+  if (!criteria.length) problems.push(`${planFile} has no readable acceptance checklist. Verify the plan has \`## Acceptance criteria\` and \`- [ ] <criterion>\` before reporting success.`);
+  for (const item of criteria) {
+    if (!item.done && !item.postDeploy) problems.push(`${planFile}:${item.line} \`status: passed\` with an unchecked pre-deploy criterion. ${fix}`);
   }
   return problems;
 }
 
-// sdlc-explorer, step 6: the sections of code.md, a line for every place to change, a suites map the hooks can
-// read, a short list of side findings and a verified code map for the code it names.
-function explorerProblems(root, ticket, run, facts, repomap) {
-  const text = readArtifact(root, ticket, 'discovery/code.md');
-  if (text === null) return ['discovery/code.md was not written'];
-  if (!fresh(root, ticket, 'discovery/code.md', run)) return ['discovery/code.md was not rewritten in this run'];
+function explorerProblems(root, file, text, facts, repomap) {
   const problems = [];
-  if (frontmatter(text).match(/^ticket:\s*(\S+)/m)?.[1] !== ticket || !status(text)) problems.push(`code.md needs the frontmatter \`ticket: ${ticket}\` and \`status: done\``);
-  const missing = missingSections(text, EXPLORER_SECTIONS);
-  if (missing.length) problems.push(`code.md lacks the sections ${missing.map((m) => `"${m}"`).join(', ')}`);
-  const unlocated = (sectionOf(text, 'Places to change') ?? '').split('\n').filter((l) => /^\s*[-*]\s/.test(l) && !/[\w)`]:\d+/.test(l) && !/\b(new|create|add|missing|does not exist|absent)\b/i.test(l));
-  if (unlocated.length) problems.push(`${unlocated.length} "Places to change" items have no \`path:line\` (a file to create says "new"): ${unlocated.slice(0, 3).map((l) => l.trim().slice(0, 60)).join(' | ')}`);
-  problems.push(...repoMapProblems(root, repomap, sectionOf(text, 'Places to change') ?? ''));
-  if (!facts) return problems;
-  if (!facts.suitesMap(text).suites.length && !/no test suites?|test suites:\s*none/i.test(text)) {
-    problems.push('no suite line the hooks can read under "Test suites": write one line per suite, `- <suite>: <command> - covers `<path or glob>``, one per independent module, then `- Shared paths for every suite: `<path>``');
+  const places = facts.sectionLines(text, 'Places to change') ?? [];
+  for (const row of places) {
+    if (!/^\s*[-*]\s/.test(row.text) || /[\w)`]:\d+/.test(row.text)) continue;
+    const description = row.text.replace(/^\s*[-*]\s*|`[^`]+`/g, '').trim();
+    if (/^(create|add)\b|\b(new|missing|does not exist|absent|create file|add file)\b/i.test(description)) continue;
+    const name = row.text.match(/^\s*[-*]\s*`([^`]+)`/)?.[1] ?? 'src/a.py';
+    problems.push(`${file}:${row.line} "Places to change" item has no \`path:line\`. Use the actual line as in - \`${name}:12\` - update export() or mark a new file "new".`);
+  }
+  problems.push(...repoMapProblems(root, repomap, places));
+
+  const example = '- unit: `pytest` - covers `src/**`';
+  const invalid = [];
+  const map = facts.suitesMap(text, (line, kind) => {
+    const sample = kind === 'shared' ? '- Shared paths for every suite: `pyproject.toml`' : example;
+    invalid.push(`${file}:${line} unreadable "Test suites" entry. Example: ${sample}`);
+  });
+  problems.push(...invalid);
+  if (!map.suites.length && !invalid.length && !/no test suites?|test suites:\s*none/i.test(text)) {
+    problems.push(`${location(file, text, /test suites/i)} has no suite line the hooks can read under "Test suites". Put \`Test suites:\` above entries like ${example} or write \`Test suites: none\` for a project without suites.`);
   }
   const findings = facts.findingItems(text).length;
-  if (findings > MAX_EXPLORER_FINDINGS) problems.push(`"Side findings" has ${findings} items; keep at most ${MAX_EXPLORER_FINDINGS}, one line each, only what you ran into while working`);
+  if (findings > MAX_EXPLORER_FINDINGS) problems.push(`${location(file, text, /^##\s+Side findings/i)} "Side findings" has ${findings} items; keep at most ${MAX_EXPLORER_FINDINGS}, one line each, only what you ran into while working`);
   return problems;
 }
 
 // Every existing file in "Places to change" belongs to an area of the code map, and that area is verified
 // (stamped on the current content), so the next ticket can rely on it.
-function repoMapProblems(root, repomap, placesText) {
+function repoMapProblems(root, repomap, rows) {
   if (!repomap) return [];
   try {
-    const first = (line) => line.match(/^\s*[-*]\s*`([^`]+)`/)?.[1]?.replace(/:\d+.*$/, '').trim().replace(/\\/g, '/').replace(/^\.\//, '');
-    const named = [...new Set(placesText.split('\n').map(first).filter(Boolean))];
+    const first = ({ text }) => text.match(/^\s*[-*]\s*`([^`]+)`/)?.[1]?.replace(/:\d+.*$/, '').trim().replace(/\\/g, '/').replace(/^\.\//, '');
+    const named = [...new Set(rows.map(first).filter(Boolean))];
+    if (!named.length) return [];
     const tracked = new Set(repomap.repoFiles(root));
     const places = named.filter((f) => tracked.has(f));
     if (!places.length) return [];
     const st = repomap.mapStatus(root);
     if (!st.exists) return ['.sdlc/_repo/map.md does not exist: write an entry for every area you explored for this ticket (format: "Code map" in artifacts.md), then run `node .claude/skills/sdlc-discovery/repomap.mjs stamp <area>...`'];
-    const problems = st.problems.map((p) => `map.md: ${p}`);
+    const problems = st.problems.map((p) => `.sdlc/_repo/map.md: ${p}`);
     const outside = places.filter((f) => !repomap.areaOf(st.areas, f).length);
-    if (outside.length) problems.push(`${outside.length} places to change are in no area of map.md (${outside.slice(0, 3).join(', ')}): add the area or widen its \`paths\``);
+    if (outside.length) problems.push(`.sdlc/_repo/map.md: ${outside.length} places to change are in no area of map.md (${outside.join(', ')}). Add an area or extend its paths, e.g. - paths: \`${outside[0]}\``);
     const open = st.areas.filter((a) => a.status !== 'valid' && places.some((f) => repomap.areaOf([a], f).length));
     if (open.length) {
-      problems.push(`${open.map((a) => `${a.name} (${a.status === 'stale' ? 'stale' : 'not verified'})`).join(', ')}: check the entry against the code you read, correct it if needed, then run \`node .claude/skills/sdlc-discovery/repomap.mjs stamp ${open.map((a) => a.name).join(' ')}\``);
+      problems.push(`.sdlc/_repo/map.md: ${open.map((a) => `${a.name} (${a.status === 'stale' ? 'stale' : 'not verified'})`).join(', ')}: check the entry against the code you read, correct it if needed, then run \`node .claude/skills/sdlc-discovery/repomap.mjs stamp ${open.map((a) => a.name).join(' ')}\``);
     }
     return problems;
   } catch {
