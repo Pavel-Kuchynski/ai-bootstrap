@@ -72,3 +72,5 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
 For issue evidence cite `discovery/issue.md:<line>` rather than a comment number. Write only what you saw in the code. If you are assuming something, mark it as such: "assumption". In Claude Code a hook sends you back (at most twice) when a section is missing, a place to change has no `path:line`, the suites map is unreadable, there are more than 5 side findings, or a place to change is not in a verified area of the code map.
 
 Run tests and the linter as `<command> 2>&1 | tail -n 25`; if the tail is not enough, rerun only the failing test. Install quietly (`pip install -q`, `npm install --silent`) and never print installer output.
+
+Follow "Specialist handoffs" in `artifacts.md`. Point to `discovery/code.md` and flag baseline failures, unchecked dependencies and decisions needed before planning.

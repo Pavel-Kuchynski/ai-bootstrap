@@ -52,6 +52,24 @@ For the next two or three tickets of similar scope, record the following per tic
 
 Compare reductions in message volume and retries alongside measured units, fix rounds and major findings. Check that evidence for each acceptance criterion is still present.
 
+### Routine implementation handoffs
+
+For each completed task, pair the implementer's report in the main session with the coordinator's relay to the stage agent. Measure the two deliveries once each. Keep questions, blockers, review findings and approval requests separate. Record which tasks you excluded and why.
+
+1. Run the full report to establish coverage. On a copy containing only the selected incoming reports, use the usage report's main incoming character count. A filtered copy cannot establish coverage or token savings.
+2. For relays delivered as plain coordinator text in stage logs, sum `JSON.stringify(text).length` on those deliveries including the wrapper. These are outside the report's incoming agent message category. Avoid counting the corresponding outgoing `SendMessage` calls again.
+3. Divide combined characters by the number of paired tasks. Target a 50% reduction against comparable tasks. Check each Result against "Done when", reconcile skips and retries, and track findings missed until review or later. Confirm minor findings reach shipping.
+
+In a replay of ticket 103 tasks 3–5, short example reports and relays replaced the original bodies inside the same wrappers. The relays included example hook digests. Task 1 reported its own status edit, task 2 skipped a local check and tasks 6–8 reported blocked edits, so these were excluded.
+
+| Serialized characters | Original | Replay |
+|---|---:|---:|
+| Three incoming reports | 12,596 | 4,274 |
+| Three delivered relays | 2,759 | 1,157 |
+| Combined per task (rounded) | 5,118 | 1,810 |
+
+The replay reduced volume by 64.6%. It retained retry context, the request to check Red evidence, the reminder to preserve existing edits and the documentation finding for shipping. The permission gap first caught in review remains a check on quality. Only a live comparison can measure changes in agent behavior, token usage and missed findings.
+
 ## Hook snapshots and ticket 102 context
 
 When `SDLC_HOOKS_LOG=1`, SubagentStop reads `agent_transcript_path` if provided and records a cumulative usage snapshot; `log-summary.mjs` displays only the latest snapshot for each agent id. Missing paths or usage are left unreported, not estimated as zero. Claude Code's hook fields are documented at https://code.claude.com/docs/en/hooks.
