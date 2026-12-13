@@ -42,6 +42,20 @@ describe('hook log', () => {
     assert.equal(fs.existsSync(logFile()), false);
   });
 
+  it('records cumulative subagent usage without double counting repeated stops', async () => {
+    const transcript = path.join(root, 'agent.jsonl');
+    const message = (id, output) => JSON.stringify({ type: 'assistant', message: { id, model: 'test', usage: { input_tokens: 10, output_tokens: output } } });
+    fs.writeFileSync(transcript, [message('a', 1), message('a', 3)].join('\n'));
+    const input = { agent_type: 'sdlc-stage', agent_id: 'a1', agent_transcript_path: transcript };
+    await event('SubagentStop', input);
+    fs.appendFileSync(transcript, '\n' + message('b', 2));
+    await event('SubagentStop', input);
+    assert.equal(entries().at(-1).usage.output, 5);
+    const output = script('.ai-bootstrap/hooks/log-summary.mjs', [], '').stdout;
+    assert.match(output, /latest cumulative snapshot per agent/);
+    assert.equal((output.match(/sdlc-stage\s+a1/g) ?? []).length, 1);
+  });
+
   it('records every SDLC hook call with its checks, decisions and duration', async () => {
     await event('PreToolUse', { tool_name: 'Bash', tool_input: { command: 'git status' } });
     await event('PreToolUse', { tool_name: 'Bash', tool_input: { command: 'git stash' }, agent_type: 'sdlc-implementer' });
@@ -53,7 +67,8 @@ describe('hook log', () => {
     assert.match(denied.results[0].detail, /^`git stash` changes git state, and sdlc-implementer must not do that\./);
     assert.equal(denied.agent, 'sdlc-implementer');
     assert.deepEqual(blocked.results.map((r) => [r.check, r.decision]), [['sdlc-implementer-stop', 'block']]);
-    assert.match(blocked.results[0].detail, /^the "Result" section of tasks\/task1\.md is empty \| no run is recorded/, 'every problem of the block, not only the first');
+    assert.match(blocked.results[0].detail, /^the "Result" section of tasks\/task1\.md is empty apart from template text and test evidence; write what changed \| no run is recorded/);
+    assert.match(blocked.results[0].detail, /summary missing; Changed files: section missing; Test runs: Red 0, Green 0, Subset 0, Lint 0/);
     assert.deepEqual(status.results.map((r) => [r.check, r.decision]), [['status-line', 'context']]);
     assert.ok(Number.isInteger(denied.ms));
   });

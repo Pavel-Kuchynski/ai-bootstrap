@@ -50,8 +50,10 @@ describe('install', () => {
   it('registers the subagent hooks for the sdlc agents', () => {
     const { hooks } = JSON.parse(read('.claude/settings.json'));
     assert.equal(hooks.SubagentStart[0].matcher, 'sdlc-explorer|sdlc-verifier|sdlc-reviewer');
-    assert.equal(hooks.SubagentStop[0].matcher, 'sdlc-explorer|sdlc-implementer|sdlc-verifier|sdlc-reviewer');
+    assert.equal(hooks.SubagentStop[0].matcher, 'sdlc-explorer|sdlc-implementer|sdlc-verifier|sdlc-reviewer|sdlc-stage');
     assert.match(hooks.SubagentStop[0].hooks[0].command, /sdlc-hook\.mjs" SubagentStop$/);
+    assert.equal(hooks.PostToolUse[0].matcher, 'Agent|Task');
+    assert.match(hooks.PostToolUse[0].hooks[0].command, /sdlc-hook\.mjs" PostToolUse$/);
   });
 });
 
@@ -72,6 +74,16 @@ describe('implementer stop', () => {
     const { reason } = await stop('sdlc-implementer');
     assert.match(reason, /adds a test, but "Test runs" has no Red run/);
     assert.doesNotMatch(reason, /Rules applied/);
+  });
+
+  it('separates an automatic CRLF run record from the task Result summary', async () => {
+    const result = 'Filled in during execution: what changed.\n\n**Test runs:**\n- Lint: `ruff check src` - clean\n';
+    write('.sdlc/42/tasks/task1.md', task('in-progress', { tests: 'none', result }).replace(/\n/g, '\r\n'));
+    ledger([['Lint', 0]]);
+    const { reason } = await stop('sdlc-implementer');
+    assert.match(reason, /empty apart from template text and test evidence/);
+    assert.match(reason, /summary missing; Changed files: section missing; Test runs: Red 0, Green 0, Subset 0, Lint 1/);
+    assert.doesNotMatch(reason, /no run is recorded/);
   });
 
   it('does not ask for Red and Green when the task adds no test', async () => {
@@ -101,6 +113,40 @@ describe('implementer stop', () => {
   it('does nothing when no task is in progress', async () => {
     write('.sdlc/42/tasks/task1.md', task('todo'));
     assert.equal(await stop('sdlc-implementer'), null);
+  });
+});
+
+describe('specialist handoff', () => {
+  const artifact = 'verification/final-report-2.md';
+  const report = '---\nticket: 42\nreport: 2\nstatus: passed\n---\n## Previous comments\n- [x] done\n## Comments\n### R2-1 [minor] `README.md:1`\nPrivate review detail.\n## Side findings\nnone\n## Summary\nReady.\n';
+  const digest = (toolInput = {}) => event('PostToolUse', { tool_name: 'Agent', tool_input: {
+    subagent_type: 'sdlc-reviewer', prompt: `SDLC artifact: .sdlc/42/${artifact}`, ...toolInput,
+  } });
+
+  it('reports the requested artifact and gives the caller a compact digest', async () => {
+    write('.sdlc/42/verification/final-report-1.md', report.replace('report: 2', 'report: 1'));
+    assert.match((await digest()).hookSpecificOutput.additionalContext, /final-report-2.md\nStatus: missing/);
+    write(`.sdlc/42/${artifact}`, report);
+    write('.sdlc/42/tasks/task1.md', task('done', { result: fullResult() }));
+    const output = (await digest()).hookSpecificOutput;
+    assert.equal(output.hookEventName, 'PostToolUse');
+    assert.equal(output.additionalContext, [
+      `SDLC result: .sdlc/42/${artifact}`, 'Status: passed', 'Review comments: critical 0, major 0, minor 1',
+      'Test runs: Red 1, Green 1, Subset 1, Lint 1',
+    ].join('\n'));
+    assert.equal(await digest({ run_in_background: true }), null);
+    assert.equal(await digest({ prompt: 'SDLC artifact: .sdlc/43/verification/final-report-2.md' }), null);
+  });
+
+  it('checks the artifact before the reviewer can hand back', async () => {
+    write('.sdlc/42/verification/final-report-1.md', report.replace('report: 2', 'report: 1'));
+    await start('sdlc-reviewer');
+    const handback = () => event('PreToolUse', { tool_name: 'SubagentHandback', agent_type: 'sdlc-reviewer', agent_id: 'sdlc-reviewer-1' });
+    const { hookSpecificOutput } = await handback();
+    assert.equal(hookSpecificOutput.permissionDecision, 'deny');
+    assert.match(hookSpecificOutput.permissionDecisionReason, /final-report-2.md was not written/);
+    write(`.sdlc/42/${artifact}`, report);
+    assert.equal(await handback(), null);
   });
 });
 

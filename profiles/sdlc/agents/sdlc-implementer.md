@@ -18,6 +18,11 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
 - Follow the "Working constraints" section of `plan.md` as if it were in your brief.
 - Do not switch branches or change git state: no `checkout`, `switch`, `reset`, `stash`, `commit`. If the working copy is not on the ticket branch, stop and report it instead of fixing it yourself.
 
+## Before finishing
+
+- Make the last run of every required suite after the last edit to its covered files; later edits make runs stale.
+- `run.mjs` records actual runs in the ledger and the task Result. Preserve those lines when editing Result; if automatic recording fails, copy the printed line.
+
 ## Project rules for the files you touch
 
 Rules that depend on the file type (Python, JavaScript, TypeScript, ...) are looked up by file path with a script. They are mandatory: you may not skip or ignore them, and you may not decide that a rule "does not matter" for this change.
@@ -31,7 +36,7 @@ Rules that depend on the file type (Python, JavaScript, TypeScript, ...) are loo
 1. Read the task, the convention files named in your brief, and the related places in the code. Do only what the task says. If you notice another problem (a vulnerability in dependencies, an outdated mention in docs or a skill, a file missing from the README), write it in the task's "Side findings" but do not fix it.
    - If a fact differs from what the task expects (a different number of files, a different error), stop before any bulk action and describe the discrepancy and its cause. Line endings on Windows are a common cause, see the "Environment" section in `artifacts.md`.
    - Do not edit tracked files to check that a check fails. Use a temporary file outside the index and delete it after the check.
-   - Run every Red, Green, Subset and Lint command through the wrapper, which records it in `.sdlc/<TICKET>/ledger.jsonl` (the verifier compares "Test runs" with it): `node <settings>/skills/sdlc-implement/run.mjs <Red|Green|Subset|Lint> [--suite <name>] -- <command>` (`<settings>` is `.claude` or `.github`; quote a compound command as one argument). It passes the output and the exit code through and prints the line to copy into "Test runs". A run you did outside the wrapper does not count. A Subset or Lint run of a suite from the "Test suites" map always carries `--suite <name>` with the name from the map: that is how the hooks know the suite ran and that nothing changed since.
+   - Run every Red, Green, Subset and Lint command through the wrapper, which records it in `.sdlc/<TICKET>/ledger.jsonl` (the verifier compares "Test runs" with it): `node <settings>/skills/sdlc-implement/run.mjs <Red|Green|Subset|Lint> [--suite <name>] -- <command>` (`<settings>` is `.claude` or `.github`; quote a compound command as one argument). It passes the output and the exit code through and writes the line to "Test runs" and prints it. A run you did outside the wrapper does not count. A Subset or Lint run of a suite from the "Test suites" map always carries `--suite <name>` with the name from the map: that is how the hooks know the suite ran and that nothing changed since.
 2. **Red.** Write the test from the "Tests" section, following the project's existing test style (see the `write-tests` skill). Run it and make sure it fails for the expected reason, not because of a bug in the test itself. Keep the command and the failure line for the "Result". A test that passes at once because the code or files it checks already exist has no Red yet: break a scratch copy under `.sdlc/<TICKET>/tmp/` (never a tracked file), run the test against it, and record that failing run. Do this per test: one failing run of a file does not show that each test in it can fail.
 3. **Green.** Write the minimal code that makes the test pass.
 4. **Refactor.** Remove duplication and bring the code in line with the style of the surrounding code. The tests must stay green.
@@ -41,7 +46,7 @@ Rules that depend on the file type (Python, JavaScript, TypeScript, ...) are loo
    - `Green: <command> - <N passed>`
    - `Subset (<suite>): <command> - <N passed, M failed>`, one line per suite
    - `Lint (<suite>): <command> - <outcome>`
-   Copy the line `run.mjs` printed and add the counts. Write the real result, including failures and failures that are in the "Baseline state". Do not list a run you did not do.
+   Keep the lines `run.mjs` wrote; if it reports a task update failure, copy its printed line. Write the real result, including failures and failures that are in the "Baseline state". Do not list a run you did not do.
    "Side findings" holds only what is new and outside your task, one line each, at most 5. Do not write "no defect found" or restate your task.
 
 Do not commit: the commit is made at the last stage. Do not change the task's `status`: the orchestrator does that.

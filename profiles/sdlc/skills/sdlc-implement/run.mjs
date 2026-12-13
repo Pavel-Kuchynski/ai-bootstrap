@@ -15,7 +15,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { RUN_KINDS as KINDS, changedFiles, ledgerPath, readTasks, resolveBase, suiteFingerprint, suitesMap } from '../sdlc-preflight/facts.mjs';
+import { RUN_KINDS as KINDS, TEST_RUNS_HEADING, changedFiles, ledgerPath, readTasks, resolveBase, suiteFingerprint, suitesMap } from '../sdlc-preflight/facts.mjs';
 
 const MAX_LINE = 200;
 
@@ -65,6 +65,30 @@ function git(args) {
   return result.status === 0 ? result.stdout.trim() : '';
 }
 
+// Record only in an existing task's Result section; preserve its other sections and line endings.
+export function recordTaskRun(root, ticket, task, line) {
+  if (!Number.isInteger(task) || task < 1) return false;
+  const file = path.join(root, '.sdlc', ticket, 'tasks', `task${task}.md`);
+  if (!fs.existsSync(file)) return false;
+  const text = fs.readFileSync(file, 'utf8');
+  const result = /^##\s+Result[^\r\n]*(?:\r?\n|$)/im.exec(text);
+  if (!result) return false;
+  const start = result.index + result[0].length;
+  const next = /^##\s+/m.exec(text.slice(start));
+  const end = next ? start + next.index : text.length;
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  let body = text.slice(start, end);
+  const heading = TEST_RUNS_HEADING.exec(body);
+  if (heading) {
+    const after = heading.index + heading[0].length;
+    body = body.slice(0, after) + eol + line + body.slice(after);
+  } else {
+    body = body.replace(/\s*$/, '') + eol + eol + 'Test runs:' + eol + line + eol + eol;
+  }
+  fs.writeFileSync(file, text.slice(0, start) + body + text.slice(end));
+  return true;
+}
+
 function main(argv) {
   const args = parseArgs(argv);
   if (!args) {
@@ -91,8 +115,12 @@ function main(argv) {
   const task = args.task ?? readTasks(root, ticket).find((t) => t.status === 'in-progress')?.n ?? null;
   const suite = suiteRecord(root, ticket, args.suite);
   fs.appendFileSync(ledgerPath(root, ticket), `${JSON.stringify({ ts: new Date().toISOString(), task, kind: args.kind, ...suite, command: line, exit, last })}\n`);
+  const runLine = `- ${args.kind}${args.suite ? ` (${args.suite})` : ''}: \`${line}\` - exit ${exit}: ${last}`;
+  let recorded = false;
+  try { recorded = recordTaskRun(root, ticket, task, runLine); } catch (error) { console.error(`run.mjs: task update failed: ${error.message}`); }
   console.error(`\nrun.mjs: recorded ${args.kind} for ${task ? `task ${task}` : 'no task (none in progress; pass --task)'}, exit ${exit}. For "Test runs":`);
-  console.error(`- ${args.kind}${args.suite ? ` (${args.suite})` : ''}: \`${line}\` - exit ${exit}: ${last}`);
+  console.error(runLine);
+  if (!recorded) console.error('run.mjs: could not update task Result; copy the line above into its Test runs.');
   return exit;
 }
 

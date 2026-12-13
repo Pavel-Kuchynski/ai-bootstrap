@@ -5,7 +5,8 @@
 //   node .ai-bootstrap/hooks/sdlc-hook.mjs <event>    (reads the hook JSON from stdin)
 //
 // PreToolUse guards the tool calls (lib/guards.mjs); SubagentStart and SubagentStop give the verifier and the
-// reviewer their facts and send a subagent back while its artifact is incomplete (lib/subagents.mjs);
+// reviewer their facts and send a subagent back while its artifact is incomplete (lib/subagents.mjs).
+// PostToolUse sends the foreground Agent caller the artifact digest.
 // SessionStart and UserPromptSubmit give the orchestrator the environment and the ticket status (lib/session.mjs).
 //
 // Without a .sdlc/ folder the hook does nothing. SDLC_HOOKS=off in the environment turns it off;
@@ -16,14 +17,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { preToolUse } from './lib/guards.mjs';
-import { detail, writeLog } from './lib/log.mjs';
+import { detail, logEnabled, writeLog } from './lib/log.mjs';
+import { analyze, summarize } from './usage-report.mjs';
 import { sessionStart, userPromptSubmit } from './lib/session.mjs';
-import { subagentStart, subagentStop } from './lib/subagents.mjs';
+import { subagentDigest, subagentStart, subagentStop } from './lib/subagents.mjs';
 import { context, findRoot } from './lib/ticket.mjs';
 
-const HANDLERS = { PreToolUse: preToolUse, SubagentStart: subagentStart, SubagentStop: subagentStop, SessionStart: sessionStart, UserPromptSubmit: userPromptSubmit };
+const HANDLERS = { PreToolUse: preToolUse, PostToolUse: subagentDigest, SubagentStart: subagentStart, SubagentStop: subagentStop, SessionStart: sessionStart, UserPromptSubmit: userPromptSubmit };
 // The check name in the log for events whose handler returns plain text.
-const TEXT_CHECKS = { SessionStart: () => 'session-env', UserPromptSubmit: () => 'status-line', SubagentStart: (type) => `${type}-context`, SubagentStop: (type) => `${type}-stop` };
+const TEXT_CHECKS = { SessionStart: () => 'session-env', UserPromptSubmit: () => 'status-line', SubagentStart: (type) => `${type}-context`, SubagentStop: (type) => `${type}-stop`, PostToolUse: () => 'subagent-digest' };
 
 // The hook output for one event, or null when there is nothing to say.
 export async function run(event, input, env = process.env) {
@@ -32,15 +34,25 @@ export async function run(event, input, env = process.env) {
   if (!handler) return null;
   const started = Date.now();
   const ctx = context(input, env);
-  // A session can start on a ticket branch before .sdlc/ exists (stage 1); everything else needs it.
-  if (!ctx.root && event !== 'SessionStart') return null;
+  // Initialization can run before .sdlc/ exists. A stage worker still needs shipping guards there.
+  if (!ctx.root && event !== 'SessionStart' && !(event === 'PreToolUse' && input.agent_type === 'sdlc-stage')) return null;
   const skip = new Set(String(env.SDLC_HOOKS_SKIP ?? '').split(',').map((s) => s.trim()).filter(Boolean));
   let found = await handler(input, ctx, env);
   if (skip.size && Array.isArray(found)) found = found.filter((f) => !skip.has(f.check));
   else if (skip.size && typeof found === 'string' && skip.has(TEXT_CHECKS[event](input.agent_type))) found = null;
   const { output, results } = respond(event, found, input);
   const ticket = ctx.root ? ctx.ticket : null;
-  writeLog(ctx.root, { hook: 'sdlc', event, tool: input.tool_name ?? null, agent: input.agent_type ?? null, ticket, ms: Date.now() - started, results }, env);
+  let usage;
+  if (event === 'SubagentStop' && logEnabled(env) && typeof input.agent_transcript_path === 'string') {
+    try {
+      const rows = summarize(analyze(fs.readFileSync(input.agent_transcript_path, 'utf8'), 'subagent'));
+      if (rows.length) usage = rows.reduce((a, row) => {
+        for (const key of ['turns', 'input', 'output', 'read', 'w5m', 'w1h', 'units']) a[key] = (a[key] ?? 0) + row[key];
+        return a;
+      }, {});
+    } catch {} // Transcripts may be unavailable; the hook must never block the agent.
+  }
+  writeLog(ctx.root, { hook: 'sdlc', event, tool: input.tool_name ?? null, agent: input.agent_type ?? null, ...(input.agent_id ? { agent_id: input.agent_id } : {}), ticket, ms: Date.now() - started, results, ...(usage ? { usage } : {}) }, env);
   return output;
 }
 

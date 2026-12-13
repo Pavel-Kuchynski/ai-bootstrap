@@ -7,6 +7,7 @@
     "developer"
   ],
   "agents": [
+    "agents/sdlc-stage.md",
     "agents/sdlc-explorer.md",
     "agents/sdlc-implementer.md",
     "agents/sdlc-verifier.md",
@@ -44,7 +45,12 @@
   "hooks": [
     {
       "event": "PreToolUse",
-      "matcher": "Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit|Agent",
+      "matcher": "Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit|Agent|SubagentHandback",
+      "script": "hooks/sdlc-hook.mjs"
+    },
+    {
+      "event": "PostToolUse",
+      "matcher": "Agent|Task",
       "script": "hooks/sdlc-hook.mjs"
     },
     {
@@ -54,7 +60,7 @@
     },
     {
       "event": "SubagentStop",
-      "matcher": "sdlc-explorer|sdlc-implementer|sdlc-verifier|sdlc-reviewer",
+      "matcher": "sdlc-explorer|sdlc-implementer|sdlc-verifier|sdlc-reviewer|sdlc-stage",
       "script": "hooks/sdlc-hook.mjs"
     },
     {

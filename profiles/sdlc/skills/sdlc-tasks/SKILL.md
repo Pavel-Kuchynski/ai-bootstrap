@@ -11,12 +11,12 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
 
 - Reads: `.sdlc/<TICKET>/plan.md`, `.sdlc/<TICKET>/discovery/code.md`.
 - Creates: `.sdlc/<TICKET>/tasks/task<N>.md`.
-- Do not change other artifacts.
+- Records task-splitting exceptions in the plan's "Process notes".
 
 1. Make sure `plan.md` has `status: approved`. If not, go back to `sdlc-plan-review`. Do not turn the developer's manual steps from the plan (cloud setup, rollout) into tasks: they go into the "Post-deploy" section of stage 10.
 2. Split the plan into tasks:
    - one task is one complete change after which the tests pass;
-   - a task is small enough to finish in one pass: usually 1-5 files;
+   - aim for at most 5 files and about 30–40 agent turns per task. If either estimate exceeds that range, split the task into independently verifiable changes. If the work has no safe split, explain why in the plan's "Process notes". Keep related documentation with the code change;
    - the order of tasks is the order of execution: first whatever the others depend on;
    - every change, every "Docs impact" item and every acceptance criterion from the plan lands in at least one task;
    - each task's "Done when" agrees with the plan criteria it names in "Link to the plan": read them side by side. If they disagree, settle it with the developer before the task starts;

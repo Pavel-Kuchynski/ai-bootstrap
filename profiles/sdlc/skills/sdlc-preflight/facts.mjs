@@ -58,13 +58,21 @@ export function findingItems(text) {
 
 // A line that says the check does not exist, such as `- Lint: none, no linter is configured`.
 const NOT_RUN = /^[\s*`]*(none|n\/a|not (configured|applicable|run)|no (linter|lint|suite|tests?)\b|skipped)/i;
+const RUN_LINE = /^\s*[-*]\s*[*`]*(Red|Green|Subset|Lint)[*`]*(?:\s*\([^)]*\))?\s*:(.*)$/i;
+export const TEST_RUNS_HEADING = /^[ \t]*(?:#{3,6}[ \t]*)?(?:\*\*Test runs:?\*\*|Test runs)[ \t]*:?[ \t]*(?=\r?$)/im;
+
+// The wrapper can add evidence before the implementer has written its own Result.
+export function hasTaskResult(resultText) {
+  return resultText.split(/\r?\n/).some((line) => line.trim() && !/^\s*Filled in during execution\b/i.test(line)
+    && !TEST_RUNS_HEADING.test(line) && !RUN_LINE.test(line));
+}
 
 // Run lines look like `- Red: <command> - <outcome>`; the kind may be bold or in backticks, and may carry a
 // qualifier in parentheses: `- Subset (infra-unit, `infra/**`): <command> - <outcome>`.
 export function testRuns(resultText) {
   const counts = Object.fromEntries(RUN_KINDS.map((k) => [k, 0]));
-  for (const line of resultText.split('\n')) {
-    const m = line.match(/^\s*[-*]\s*[*`]*(Red|Green|Subset|Lint)[*`]*(?:\s*\([^)]*\))?\s*:(.*)$/i);
+  for (const line of resultText.split(/\r?\n/)) {
+    const m = line.match(RUN_LINE);
     if (m && !NOT_RUN.test(m[2])) counts[RUN_KINDS.find((k) => k.toLowerCase() === m[1].toLowerCase())]++;
   }
   return counts;

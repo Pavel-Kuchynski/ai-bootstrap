@@ -146,8 +146,8 @@ export async function subagentStop(input, ctx) {
 // sdlc-implementer, step 6, and sdlc-verifier, step 6: the runs and the rules record of the task.
 async function implementerProblems(facts, root, ticket, task) {
   const problems = [];
-  const result = task.result.replace(/Filled in during execution[^\n]*/gi, '').trim();
-  if (!result) problems.push(`the "Result" section of tasks/task${task.n}.md is empty`);
+  const hasResult = facts.hasTaskResult(task.result);
+  if (!hasResult) problems.push(`the "Result" section of tasks/task${task.n}.md is empty apart from template text and test evidence; write what changed`);
   const total = Object.values(task.runs).reduce((a, b) => a + b, 0);
   if (!total) problems.push('no run is recorded in "Test runs" (`- Red: <command> - <outcome>`, then Green, Subset, Lint). Record only runs you did: run a missing one now');
   else if (writesTests(task.text) && (!task.runs.Red || !task.runs.Green)) {
@@ -168,7 +168,56 @@ async function implementerProblems(facts, root, ticket, task) {
   if (gaps.length) {
     problems.push(`"Rules applied" does not match \`rules.mjs --names\` (copy its output for every file you changed):\n${gaps.map((g) => `  ${facts.gapLine(g)}`).join('\n')}`);
   }
+  if (problems.length) problems.push(`Found in task ${task.n} Result: ${hasResult ? 'summary present' : 'summary missing'}; Changed files: ${task.changed?.length ?? 'section missing'}; ${formatRuns(task.runs)}`);
   return problems;
+}
+
+function formatRuns(runs) {
+  return `Test runs: ${Object.entries(runs).map(([kind, count]) => `${kind} ${count}`).join(', ')}`;
+}
+
+// PostToolUse runs in the foreground Agent caller. SubagentStop sends its output to the worker.
+export async function subagentDigest(input, ctx) {
+  const { subagent_type: type, prompt, run_in_background: background } = input.tool_input ?? {};
+  const expected = {
+    'sdlc-explorer': /^discovery\/code\.md$/,
+    'sdlc-implementer': /^tasks\/task(\d+)\.md$/,
+    'sdlc-verifier': /^verification\/preflight\.md$/,
+    'sdlc-reviewer': /^verification\/final-report-\d+\.md$/,
+  }[type];
+  if (!(expected instanceof RegExp) || background || input.tool_response?.isError || typeof prompt !== 'string') return null;
+  const match = prompt.match(/^SDLC artifact:[ \t]+\.sdlc\/(\d+)\/([^\s]+)[ \t]*$/m);
+  const ticket = ctx.ticket;
+  if (!ticket || match?.[1] !== ticket || !expected.test(match[2])) return null;
+
+  const artifact = match[2];
+  const label = `.sdlc/${ticket}/${artifact}`;
+  const text = readArtifact(ctx.root, ticket, artifact);
+  const artifactStatus = status(text);
+  if (!artifactStatus) return `SDLC result: ${label}\nStatus: ${text === null ? 'missing' : 'missing from frontmatter'}\nCheck the worker result before advancing.`;
+
+  const facts = await loadFacts(ctx.root);
+  if (!facts) return null;
+  const lines = [`SDLC result: ${label}`, `Status: ${artifactStatus}`];
+  if (type === 'sdlc-reviewer') {
+    const comments = reviewSeverities(text);
+    lines.push(`Review comments: ${['critical', 'major', 'minor'].map((level) => `${level} ${comments.filter((comment) => comment === level).length}`).join(', ')}`);
+  }
+  if (type === 'sdlc-explorer') {
+    lines.push(`Test suites: ${facts.suitesMap(text).suites.length}`);
+  } else {
+    const result = type === 'sdlc-implementer' ? facts.section(text, 'Result') : '';
+    const runs = facts.testRuns(result);
+    if (type === 'sdlc-implementer') {
+      if (!facts.hasTaskResult(result)) lines.push('Result summary: missing');
+    } else {
+      for (const task of facts.readTasks(ctx.root, ticket)) {
+        for (const kind of facts.RUN_KINDS) runs[kind] += task.runs[kind];
+      }
+    }
+    lines.push(formatRuns(runs));
+  }
+  return lines.join('\n');
 }
 
 function writesTests(taskText) {
@@ -265,11 +314,15 @@ function reviewerProblems(root, ticket, run) {
   if (fm.match(/^ticket:\s*(\S+)/m)?.[1] !== ticket || fm.match(/^report:\s*(\S+)/m)?.[1] !== String(n)) problems.push(`the frontmatter must have \`ticket: ${ticket}\` and \`report: ${n}\``);
   const missing = missingSections(text, n > 1 ? ['Previous comments', ...REPORT_SECTIONS] : REPORT_SECTIONS);
   if (missing.length) problems.push(`${artifact} lacks the sections ${missing.map((m) => `"${m}"`).join(', ')}`);
-  const blocking = (sectionOf(text, 'Comments') ?? '').match(/^###\s+R\d+-\d+\s+\[(critical|major)\]/gim)?.length ?? 0;
+  const blocking = reviewSeverities(text).filter((level) => level !== 'minor').length;
   const open = (sectionOf(text, 'Previous comments') ?? '').split('\n').filter((l) => /^\s*[-*]\s*\[ \]/.test(l) && !/rejected/i.test(l)).length;
   if (s === 'passed' && (blocking || open)) problems.push(`\`status: passed\` with ${blocking} critical or major comments and ${open} previous comments not fixed: set changes-requested`);
   if (s === 'changes-requested' && !blocking && !open) problems.push('`status: changes-requested`, but there is no critical or major comment and every previous comment is closed: minor comments do not block, set passed');
   return problems;
+}
+
+function reviewSeverities(text) {
+  return [...(sectionOf(text, 'Comments') ?? '').matchAll(/^###\s+R\d+-\d+\s+\[(critical|major|minor)\]/gim)].map((match) => match[1].toLowerCase());
 }
 
 // sdlc-preflight, step 1: an unfinished task fails preflight anyway, so the verifier is not launched for it.
@@ -279,6 +332,7 @@ export async function verifierLaunchProblems(root, ticket) {
   const tasks = facts.readTasks(root, ticket).flatMap((t) => {
     if (t.status !== 'done') return [`task ${t.n} has \`status: ${t.status}\``];
     if (!Object.values(t.runs).some(Boolean)) return [`task ${t.n} records no test run`];
+    if (!facts.hasTaskResult(t.result)) return [`task ${t.n} records tests but has no Result summary`];
     return [];
   });
   if (tasks.length) return tasks;

@@ -75,6 +75,14 @@ export function summarise(entries, { last = 15 } = {}) {
     ),
   );
 
+  // A blocked stop may be retried; each usage value is cumulative for that agent.
+  const latestUsage = new Map();
+  for (const e of calls) if (e.usage && e.agent_id) latestUsage.set(e.agent_id, e);
+  if (latestUsage.size) {
+    lines.push('', '## Subagent usage (latest cumulative snapshot per agent; estimated units)');
+    lines.push(...table([...latestUsage.values()].map((e) => [e.agent ?? 'unknown', e.agent_id, e.usage.turns, e.usage.input, e.usage.output, e.usage.read, Math.round(e.usage.units)]), ['agent', 'id', 'turns', 'input', 'output', 'cache read', 'units']));
+  }
+
   const errors = entries.filter((e) => e.error);
   lines.push('', `## Errors (${errors.length})`);
   lines.push(...(errors.length ? errors.slice(-5).map((e) => `- ${e.ts} ${e.hook} ${e.event ?? ''} ${e.tool ?? ''}: ${e.error}`) : ['- none']));

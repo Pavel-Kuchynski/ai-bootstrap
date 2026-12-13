@@ -2,13 +2,13 @@
 // an empty list lets the tool call through. The text rules they enforce are in the sdlc skills and agents.
 import fs from 'node:fs';
 import path from 'node:path';
-import { loadSkillScript, verifierLaunchProblems } from './subagents.mjs';
+import { loadSkillScript, subagentStop, verifierLaunchProblems } from './subagents.mjs';
 import { commands, ghCall, gitCall, hasFlag, optionValues, program } from './shell.mjs';
 import { BRANCH_TICKET, artifactOf, contentAfter, frontmatter, latestReport, readArtifact, relative, status } from './ticket.mjs';
 
 const MAIN = 'main';
 const isSdlc = (agent) => typeof agent === 'string' && agent.startsWith('sdlc-');
-const role = (agent) => (isSdlc(agent) ? agent : MAIN);
+const role = (agent) => (agent === 'sdlc-stage' ? MAIN : isSdlc(agent) ? agent : MAIN);
 
 const CHANGE_DIR = new Set(['cd', 'chdir', 'pushd', 'set-location', 'sl']);
 
@@ -61,6 +61,10 @@ export async function preToolUse(input, ctx) {
   if (tool === 'Bash' || tool === 'PowerShell') return shellChecks(String(toolInput.command ?? ''), ctx);
   if (['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(tool)) return fileChecks(tool, toolInput, ctx);
   if (tool === 'Agent' || tool === 'Task') return agentChecks(toolInput, ctx);
+  if (tool === 'SubagentHandback' && isSdlc(ctx.agent)) {
+    const problem = await subagentStop(input, ctx);
+    if (problem) return [deny(`${ctx.agent}-stop`, problem)];
+  }
   return [];
 }
 
@@ -74,7 +78,7 @@ async function shellChecks(line, ctx) {
     }
     const git = gitCall(tokens);
     const gh = ghCall(tokens);
-    if (git && isSdlc(ctx.agent) && GIT_STATE.has(git.sub) && !(git.sub === 'stash' && READ_ONLY_STASH.has(git.args[0]))) {
+    if (git && isSdlc(ctx.agent) && ctx.agent !== 'sdlc-stage' && GIT_STATE.has(git.sub) && !(git.sub === 'stash' && READ_ONLY_STASH.has(git.args[0]))) {
       found.push(deny('git-state', `\`git ${git.sub}\` changes git state, and ${ctx.agent} must not do that. If the working copy is not on the ticket branch, stop and report it to the orchestrator.`));
       continue;
     }
@@ -83,6 +87,10 @@ async function shellChecks(line, ctx) {
     const publishes = (git && git.sub === 'commit') || (gh && ['pr', 'issue'].includes(gh.group) && ['create', 'edit', 'comment'].includes(gh.action));
     const closes = gh && gh.group === 'issue' && gh.action === 'close';
     if (!ships && !stages && !publishes && !closes) continue;
+    if (ships && ctx.agent === 'sdlc-stage' && !ctx.ticket) {
+      found.push(deny('ship-branch', 'shipping requires the ticket branch and its .sdlc ticket artifacts. Check the branch before publishing.'));
+      continue;
+    }
     if (!ctx.root || !ctx.ticket) continue;
     if (ships) found.push(...shipGate(ctx), shipConfirmation(git, gh, ctx.ticket));
     if (git?.sub === 'commit') found.push(...(await findingsGate(ctx)));
@@ -224,7 +232,7 @@ async function agentChecks(toolInput, ctx) {
   if (!isSdlc(type)) return [];
   const found = [];
   if (toolInput.model) found.push(deny('model-override', `do not override the model of ${type}: the \`model\` in its agent file decides. Launch it again without \`model\`.`));
-  if (!ctx.root) return found;
+  if (!ctx.root || type === 'sdlc-stage') return found;
   const branchTicket = ctx.branch.match(BRANCH_TICKET)?.[1];
   const named = [...String(toolInput.prompt ?? '').matchAll(/\.sdlc[\\/]+(\d+)/g)].map((m) => m[1]);
   if (!branchTicket) found.push(deny('branch', `the working copy is on \`${ctx.branch || 'a detached HEAD'}\`, not on a ticket branch (<type>/<TICKET>-<slug>). Subagents on the wrong branch work for nothing: find out why the branch changed (\`git reflog\`) before launching ${type}.`));
