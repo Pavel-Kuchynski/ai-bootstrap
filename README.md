@@ -148,6 +148,19 @@ The examples assume the repository root as the current folder. The instructions 
 
 The glob is relative to the repository root: `**`, `*`, `?`, `{a,b}`. A glob without `/` is also matched against the file name in any folder, so `*.ts` works like `**/*.ts`. Node.js is required in the agent's environment.
 
+## The `architect` profile
+
+Install with `npx @pavel-kuchynski/ai-bootstrap install architect --target claude,copilot`, or choose either target. Invoke the `architect` skill in the main assistant session with an idea, brief, or issue link. The orchestrator routes work to one specialist per stage and relays their questions and results. You can stop at a plan, request drafts or ask for publication.
+
+| Stage skill | Sub-agent | Output |
+| --- | --- | --- |
+| `architect-intake` | `architect-analyst` | Requirements and source references |
+| `architect-discovery` | `architect-explorer` | Code evidence, affected components, and tests |
+| `architect-clarify` | `architect-facilitator` | Decisions and questions for the user |
+| `architect-plan` | `architect-planner` | Implementation plan and ordered work items |
+| `architect-issues` | `architect-drafter` | Read-only issue preparation and duplicate checks |
+| `architect-publish` | `architect-publisher` | Permission checks, authorized tracker writes and verified results |
+
 ## The `sdlc` profile
 
 A draft framework that takes a GitHub issue from reading the ticket to a pull request. It extends `developer`. The entry point is the `sdlc` skill: it determines the current stage from the artifacts in `.sdlc/<TICKET>/` and calls the skill for that stage.
