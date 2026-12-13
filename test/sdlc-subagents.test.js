@@ -123,6 +123,48 @@ describe('specialist handoff', () => {
     subagent_type: 'sdlc-reviewer', prompt: `SDLC artifact: .sdlc/42/${artifact}`, ...toolInput,
   } });
 
+  const taskPath = '.sdlc/42/tasks/task1.md';
+  const taskDigest = async () => (await digest({
+    subagent_type: 'sdlc-implementer', prompt: `SDLC artifact: ${taskPath}`,
+  })).hookSpecificOutput.additionalContext;
+  const relayExample = (kind) => {
+    const line = read('.claude/skills/sdlc/SKILL.md').split('\n').find((line) => line.startsWith(`- ${kind}`));
+    assert.ok(line?.includes(taskPath + '#result'), `${kind} relay should point to the task Result`);
+    return line;
+  };
+
+  it('keeps the routine report and relay short while the task retains the evidence', async () => {
+    const result = fullResult();
+    write(taskPath, task('in-progress', { result }));
+    allRuns();
+    const summary = await taskDigest();
+    assert.match(summary, /Test runs: Red 1, Green 1, Subset 1, Lint 1/);
+    const example = read('.claude/agents/sdlc-implementer.md').split('\n').find((line) => line.includes(taskPath + '#result'));
+    const relay = relayExample('Success');
+    assert.ok(example && example.length <= 1000);
+    assert.ok(`${relay}\n${summary}`.length <= 1000);
+    assert.doesNotMatch([example, relay, summary].join('\n'), /pytest|ruff/);
+    assert.equal(await stop('sdlc-implementer'), null);
+    assert.ok(read(taskPath).includes(result));
+  });
+
+  it('calls out missing Green evidence while the task stays in progress', async () => {
+    write(taskPath, task('in-progress', { result: fullResult().replace(/- Green:.*\n/, '') }));
+    ledger([['Red', 1], ['Subset', 0], ['Lint', 0]]);
+    assert.match(await taskDigest(), /Status: in-progress\nTest runs: Red 1, Green 0/);
+    assert.match((await stop('sdlc-implementer')).reason, /no Green run/);
+    assert.match(relayExample('Incomplete'), /Green.*request.*evidence/i);
+  });
+
+  it('leaves a blocked task in progress with the access request in Result', async () => {
+    const blocker = 'Export suite blocked. Grant read access to the test fixture or supply a local copy.';
+    write(taskPath, task('in-progress', { result: blocker }));
+    assert.match((await stop('sdlc-implementer')).reason, /no run is recorded/);
+    assert.match(await taskDigest(), /Status: in-progress/);
+    assert.match(relayExample('Blocked'), /read access.*local copy/);
+    assert.ok(read(taskPath).includes(blocker));
+  });
+
   it('reports the requested artifact and gives the caller a compact digest', async () => {
     write('.sdlc/42/verification/final-report-1.md', report.replace('report: 2', 'report: 1'));
     assert.match((await digest()).hookSpecificOutput.additionalContext, /final-report-2.md\nStatus: missing/);

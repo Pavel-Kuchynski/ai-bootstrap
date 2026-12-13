@@ -20,6 +20,12 @@ All artifacts of a ticket live in `.sdlc/<TICKET>/`, where `<TICKET>` is the Git
 - Preserve the artifacts of completed stages. The verifier and `sdlc-postdeploy` update the acceptance-criteria checkboxes in `plan.md`. The stage worker records dated working constraints and process notes, including side-finding decisions. If the plan changes after approval, add a "Plan changes" section with the date and reason. Keep the original "Changes" section as the approved list of edits.
 - Artifacts belong to whoever creates them (see the matrix below). The orchestrator does not edit other people's artifacts, especially `preflight.md` and `final-report-N.md`: if a result is wrong, it relaunches the subagent.
 
+## Specialist handoffs
+
+Keep the full evidence in the artifact. For routine success, aim for at most 1,000 characters in the message. Identify the ticket and task or stage, outcome, evidence path and section, skipped or failed checks (why and any retry outcome, or "none"), and next action. Leave file lists, command logs and rule lists in the artifact.
+
+Always include the information needed to decide or act, even beyond the target. For questions, blockers, review findings and authorization requests, preserve the relevant evidence, impact, options and exact decision needed. Flag missing evidence explicitly. Never report blocked or incomplete work as successful.
+
 ## Environment
 
 - **`.sdlc/` is not committed.** The folder must be ignored. Check with `git check-ignore -q .sdlc/probe` (a path inside the folder: `.sdlc/` in `.gitignore` matches only an existing directory). If the folder is not ignored, add `.sdlc/` to `.gitignore` (if the developer agrees) or to `.git/info/exclude` (local only, does not travel with the clone) and say so. Repeat this check on a fresh clone.

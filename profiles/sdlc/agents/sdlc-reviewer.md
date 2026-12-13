@@ -67,3 +67,5 @@ Rules that depend on the file type (Python, JavaScript, TypeScript, ...) are loo
    ```
 
 5. Sort the comments by severity. Set `status: passed` if there are no critical or major comments and all previous comments are closed or rejected. Minor comments do not block. Do not add stylistic nitpicks to make the report look more substantial.
+
+Follow "Specialist handoffs" in `artifacts.md`. Give the verdict and numbered report path. Include each finding's ID, severity, location, impact and proposed fix, even for minor comments on a passing review.

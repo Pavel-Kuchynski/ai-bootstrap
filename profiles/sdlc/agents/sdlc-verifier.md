@@ -74,3 +74,5 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
 10. Update the checkboxes in the "Acceptance criteria" of `plan.md` to match what you recorded in `preflight.md`: `[x]` for a confirmed criterion, `[ ]` for one that is not (on a repeat run, a criterion that broke again goes back to `[ ]`). Use Edit for one checkbox at a time; never rewrite the whole file with Write. Do not touch post-deploy criteria (`sdlc-postdeploy` ticks them) or any other text of the plan.
 
 Set `status: passed` only if all pre-deploy items are checked, every task records the runs step 6 requires and they are green (except failures that existed before the ticket and are recorded in the "Baseline state"), and there are no extra changes. The "Post-deploy" items do not affect the status.
+
+Follow "Specialist handoffs" in `artifacts.md`. Give the verdict and point to `verification/preflight.md`. Identify deferred checks and explain every unmet item that needs action.

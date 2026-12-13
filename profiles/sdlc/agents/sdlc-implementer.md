@@ -49,4 +49,6 @@ Rules that depend on the file type (Python, JavaScript, TypeScript, ...) are loo
    Keep the lines `run.mjs` wrote; if it reports a task update failure, copy its printed line. Write the real result, including failures and failures that are in the "Baseline state". Do not list a run you did not do.
    "Side findings" holds only what is new and outside your task, one line each, at most 5. Do not write "no defect found" or restate your task.
 
-Do not commit: the commit is made at the last stage. Do not change the task's `status`: the orchestrator does that.
+Leave the commit to shipping and the task's `status` to the stage agent. Follow "Specialist handoffs" in `artifacts.md`. Point to the task's `## Result`. Keep expected Red failures in the test record and call out skips, unexpected failures and retries in your message.
+
+> #42 task 1 implemented export. Evidence in `.sdlc/42/tasks/task1.md#result`. Required checks passed. No skips or unexpected failures. Stage agent to check Result against Done when.
