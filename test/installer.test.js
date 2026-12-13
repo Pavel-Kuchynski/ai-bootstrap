@@ -20,6 +20,34 @@ beforeEach(() => {
 afterEach(() => fs.rmSync(cwd, { recursive: true, force: true }));
 
 describe('install', () => {
+  for (const [target, root, suffix, rules] of [
+    ['claude', '.claude', '.md', 'rules/engineering.md'],
+    ['copilot', '.github', '.agent.md', 'copilot-instructions.md'],
+  ]) {
+    it(`installs the architect workflow and resolves every stage for ${target}`, () => {
+      install({ cwd, profiles: ['architect'], targets: [target] });
+      assert.match(read(`${root}/${rules}`), /## Engineering rules/);
+      assert.ok(exists(`${root}/agents/code-reviewer${suffix}`));
+
+      const entry = `${root}/skills/architect/SKILL.md`;
+      const rows = [...read(entry).matchAll(/\| `(architect-[\w-]+)` \| \[(architect-[\w-]+)\]\(([^)]+)\)/g)];
+      assert.deepEqual(rows.map(([, , skill]) => skill), [
+        'architect-intake', 'architect-discovery', 'architect-clarify',
+        'architect-plan', 'architect-issues', 'architect-publish',
+      ]);
+      assert.equal(new Set(rows.map(([, agent]) => agent)).size, rows.length);
+      for (const [, agent, skill, link] of rows) {
+        const definition = parseFrontmatter(read(`${root}/agents/${agent}${suffix}`));
+        assert.equal(definition.data.name, agent);
+        const references = [...definition.body.matchAll(/`(skills\/[^\x60]+\/SKILL\.md)`/g)];
+        assert.deepEqual(references.map((match) => match[1]), [`skills/${skill}/SKILL.md`]);
+        const installed = path.join(path.dirname(entry), link);
+        assert.equal(installed, path.join(root, references[0][1]));
+        assert.equal(parseFrontmatter(read(installed)).data.name, skill);
+      }
+    });
+  }
+
   it('writes every target and a lock file', () => {
     install({ cwd, profiles: ['sdlc'], targets: TARGET_NAMES });
 
