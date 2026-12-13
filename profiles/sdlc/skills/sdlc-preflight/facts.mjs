@@ -17,25 +17,33 @@ export const RUN_KINDS = ['Red', 'Green', 'Subset', 'Lint'];
 const SUITE_KINDS = ['Subset', 'Lint'];
 const MAX_ITEMS = 15;
 
-// The text under a "## <title>" heading, up to the next heading of level 1 or 2.
-export function section(text, title) {
+// Keep source lines for diagnostics. A missing heading differs from an empty section.
+export function sectionLines(text, title) {
   const lines = text.split(/\r?\n/);
-  const start = lines.findIndex((l) => new RegExp(`^##\\s+${title}\\b`, 'i').test(l));
-  if (start < 0) return '';
+  const heading = new RegExp(`^##\\s+${title}\\b`, 'i');
+  const start = lines.findIndex((l) => heading.test(l));
+  if (start < 0) return null;
   const end = lines.findIndex((l, i) => i > start && /^#{1,2}\s/.test(l));
-  return lines.slice(start + 1, end < 0 ? undefined : end).join('\n');
+  return lines.slice(start + 1, end < 0 ? undefined : end).map((text, i) => ({ text, line: start + i + 2 }));
+}
+
+export function section(text, title) {
+  return sectionLines(text, title)?.map((row) => row.text).join('\n') ?? '';
 }
 
 export function frontmatterStatus(text) {
   return text.match(/^---\r?\n[\s\S]*?^status:\s*(\S+)/m)?.[1] ?? 'missing';
 }
 
+export function checklist(text, title) {
+  return (sectionLines(text, title) ?? []).flatMap(({ text, line }) => {
+    const item = text.match(/^\s*[-*]\s*\[([ xX])\]\s*(.*)$/);
+    return item ? [{ line, done: item[1] !== ' ', postDeploy: title === 'Acceptance criteria' && /\(post-deploy/i.test(item[2]) }] : [];
+  });
+}
+
 export function criteria(planText) {
-  const items = section(planText, 'Acceptance criteria')
-    .split('\n')
-    .map((l) => l.match(/^\s*[-*]\s*\[([ xX])\]\s*(.*)$/))
-    .filter(Boolean)
-    .map(([, mark, text]) => ({ done: mark !== ' ', postDeploy: /\(post-deploy/i.test(text) }));
+  const items = checklist(planText, 'Acceptance criteria');
   const pre = items.filter((c) => !c.postDeploy);
   return { pre: pre.length, preDone: pre.filter((c) => c.done).length, post: items.length - pre.length };
 }
@@ -131,23 +139,26 @@ export function changedFiles(root, base) {
 // The suites map the explorer wrote under "Test suites" in discovery/code.md:
 //   - <suite>: <command> - covers `<glob>`, `<glob>`
 //   - Shared paths for every suite: `<path>`, `<path>`
-// The map ends at the next heading.
-export function suitesMap(codeText) {
+// The map ends at the next heading. Validation can report unreadable rows even in a partly valid map.
+export function suitesMap(codeText, onInvalid) {
   const lines = (codeText ?? '').split(/\r?\n/);
   const start = lines.findIndex((l) => /^\s*test suites\b/i.test(l));
   const map = { suites: [], shared: [] };
   if (start < 0) return map;
   const ticks = (text) => [...text.matchAll(/`([^`]+)`/g)].map((m) => normalizePath(m[1]));
-  for (const line of lines.slice(start + 1)) {
+  for (let i = start + 1; i < lines.length; i++) {
+    const line = lines[i];
     if (/^#{1,6}\s/.test(line)) break;
     const shared = line.match(/^\s*[-*]\s*shared paths[^:]*:\s*(.*)$/i);
     if (shared) {
       map.shared = ticks(shared[1]);
+      if (!map.shared.length && !/^none\b/i.test(shared[1])) onInvalid?.(i + 1, 'shared');
       continue;
     }
     const suite = line.match(/^\s*[-*]\s*`?([\w][\w.-]*)`?\s*:\s*(.+?)\s+-\s+covers\s+(.+)$/i);
     const covers = suite ? ticks(suite[3]) : [];
     if (covers.length) map.suites.push({ name: suite[1].toLowerCase(), command: suite[2], covers });
+    else if (/^\s*[-*]\s|\s+-\s+covers\s+/i.test(line)) onInvalid?.(i + 1, 'suite');
   }
   return map;
 }

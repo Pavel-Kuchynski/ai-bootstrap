@@ -29,6 +29,18 @@ const runMjs = (...args) => spawnSync(process.execPath, ['.claude/skills/sdlc-im
 const facts = () => spawnSync(process.execPath, ['.claude/skills/sdlc-preflight/facts.mjs', '42'], { cwd: root, encoding: 'utf8' }).stdout;
 const names = (file) => spawnSync(process.execPath, ['.ai-bootstrap/rules.mjs', '--names', file], { cwd: root, encoding: 'utf8' }).stdout.trim();
 const repomap = (...args) => spawnSync(process.execPath, ['.claude/skills/sdlc-discovery/repomap.mjs', ...args], { cwd: root, encoding: 'utf8' });
+const validate = (stage) => {
+  const dir = path.join(root, '.sdlc');
+  const snapshot = () => fs.readdirSync(dir, { recursive: true }).sort().map((name) => {
+    const file = path.join(dir, name);
+    const stat = fs.statSync(file);
+    return [name, stat.mtimeMs, stat.isFile() && fs.readFileSync(file)];
+  });
+  const before = snapshot();
+  const result = spawnSync(process.execPath, ['.ai-bootstrap/hooks/validate.mjs', stage, '42'], { cwd: root, encoding: 'utf8' });
+  assert.deepEqual(snapshot(), before, 'validation leaves artifacts, stamps and hook state untouched');
+  return result;
+};
 const ledger = () => read('.sdlc/42/ledger.jsonl').trim().split('\n').map((l) => JSON.parse(l));
 
 const SUITES = [
@@ -240,9 +252,47 @@ describe('explorer', () => {
     write('.sdlc/42/discovery/code.md', explorerDoc({ skip: ['External configuration'], places: '- `src/a.py` - export()', findings: '- a\n- b\n- c\n- d\n- e\n- f', map: 'No map.' }));
     const { reason } = await stop('sdlc-explorer', 'sdlc-explorer-2');
     assert.match(reason, /lacks the sections "External configuration"/);
-    assert.match(reason, /1 "Places to change" items have no `path:line`/);
+    assert.match(reason, /"Places to change" item has no `path:line`/);
     assert.match(reason, /no suite line the hooks can read under "Test suites"/);
     assert.match(reason, /"Side findings" has 6 items; keep at most 5/);
+  });
+
+  it('locates both discovery defects before handback, even with other readable suites', async () => {
+    await start('sdlc-explorer');
+    codeMap();
+    const file = '.sdlc/42/discovery/code.md';
+    const broken = explorerDoc().replace('src/a.py:1` - export()', 'src/a.py` - add export()')
+      .replace(' - covers `web/**`', ' — covers web/**').replaceAll('\n', '\r\n');
+    write(file, broken);
+    const result = validate('discovery');
+    assert.equal(result.status, 1);
+    const location = (token) => `${file}:${broken.split('\n').findIndex((line) => line.includes(token)) + 1}`;
+    assert.ok(result.stderr.includes(location('export()')), result.stderr);
+    assert.ok(result.stderr.includes(location('- web:')), result.stderr);
+    assert.match(result.stderr, /- `src\/a\.py:\d+`/);
+    assert.match(result.stderr, /- unit: `pytest` - covers `src\/\*\*`/);
+    const handback = () => event('PreToolUse', { tool_name: 'SubagentHandback', agent_type: 'sdlc-explorer', agent_id: 'sdlc-explorer-1' });
+    const denied = (await handback()).hookSpecificOutput;
+    assert.equal(denied.permissionDecision, 'deny');
+    assert.match(denied.permissionDecisionReason, /check 1 of 2/);
+    for (const problem of result.stderr.trim().split(/\r?\n/)) assert.ok(denied.permissionDecisionReason.includes(problem));
+
+    write(file, explorerDoc());
+    const fixed = validate('discovery');
+    assert.equal(fixed.status, 0, fixed.stderr);
+    assert.equal(await handback(), null);
+  });
+
+  it('reports an unreadable suite alongside frontmatter, section and map issues', () => {
+    const draft = explorerDoc({ skip: ['Tests'], map: 'Test suites:\n- unit: pytest - covers src/**' });
+    write('.sdlc/42/discovery/code.md', draft.replace('ticket: 42', 'ticket: 43').replace('status: done', 'status: draft'));
+    const { status, stderr } = validate('discovery');
+    assert.equal(status, 1);
+    assert.match(stderr, /code\.md:2 .*ticket: 42/);
+    assert.match(stderr, /code\.md:3 .*status: done/);
+    assert.match(stderr, /code\.md:9 .*covers `src\/\*\*`/);
+    assert.match(stderr, /## Tests/);
+    assert.match(stderr, /_repo\/map\.md does not exist/);
   });
 
   it('lets a complete code.md through, "no defect found" and a new file included', async () => {
@@ -257,6 +307,40 @@ describe('explorer', () => {
     codeMap();
     write('.sdlc/42/discovery/code.md', explorerDoc({ map: 'Test suites: none, the project has no tests.' }));
     assert.equal(await stop('sdlc-explorer'), null);
+  });
+});
+
+describe('preflight validation', () => {
+  it('reports all open pre-deploy items in both files and permits pending rollout checks', async () => {
+    const file = '.sdlc/42/verification/preflight.md';
+    const plan = '.sdlc/42/plan.md';
+    const report = doc('passed', [
+      '## Tasks', '- [ ] Task 1', '## Acceptance criteria', '- [ ] export works', '- [ ] (post-deploy) dashboard',
+      '## Tests', 'recorded', '## Extra changes', 'none', '## Post-deploy', '- [ ] rollout', '## Side findings', 'none',
+    ].join('\n'));
+    write(file, report);
+    write(plan, read(plan) + '- [ ] errors handled\n- [ ] (post-deploy, checked by the developer) dashboard\n');
+    const result = validate('preflight');
+    assert.equal(result.status, 1);
+    for (const location of [`${file}:7`, `${file}:9`, `${plan}:7`, `${plan}:8`]) {
+      assert.ok(result.stderr.includes(location), result.stderr);
+    }
+    assert.match(result.stderr, /status: failed/);
+    assert.match(result.stderr, /\[x\]/);
+    assert.doesNotMatch(result.stderr, /preflight\.md:(10|16)\b|plan\.md:9\b/);
+    assert.equal((await stop('sdlc-verifier')).decision, 'block');
+
+    write(file, report.replace('status: passed', 'status: failed'));
+    assert.equal(validate('preflight').status, 0, 'an honest failed report is valid');
+    write(file, report.replace('[ ] Task', '[x] Task').replace('[ ] export', '[x] export'));
+    assert.equal(validate('preflight').status, 1, 'plan checkboxes must also agree');
+    write(plan, read(plan).replace('[ ] export', '[x] export').replace('[ ] errors', '[x] errors'));
+    const fixed = validate('preflight');
+    assert.equal(fixed.status, 0, fixed.stderr);
+    assert.equal(await stop('sdlc-verifier'), null);
+
+    write(plan, doc('approved', '## Acceptance criteria\nexport works\n'));
+    assert.match(validate('preflight').stderr, /plan\.md has no readable acceptance checklist/);
   });
 });
 

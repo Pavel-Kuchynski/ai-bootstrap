@@ -73,4 +73,6 @@ For issue evidence cite `discovery/issue.md:<line>` rather than a comment number
 
 Run tests and the linter as `<command> 2>&1 | tail -n 25`; if the tail is not enough, rerun only the failing test. Install quietly (`pip install -q`, `npm install --silent`) and never print installer output.
 
+In Claude Code, after saving the discovery file and checking the map, run `node .ai-bootstrap/hooks/validate.mjs discovery <TICKET>` **before drafting the handoff**. Fix all reported lines together with Edit, then rerun. Use real line numbers, suite commands and paths from the project. Report any blocker you cannot resolve.
+
 Follow "Specialist handoffs" in `artifacts.md`. Point to `discovery/code.md` and flag baseline failures, unchecked dependencies and decisions needed before planning.

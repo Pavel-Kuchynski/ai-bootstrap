@@ -75,4 +75,6 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
 
 Set `status: passed` only if all pre-deploy items are checked, every task records the runs step 6 requires and they are green (except failures that existed before the ticket and are recorded in the "Baseline state"), and there are no extra changes. The "Post-deploy" items do not affect the status.
 
+In Claude Code, after step 10 run `node .ai-bootstrap/hooks/validate.mjs preflight <TICKET>` **before drafting the handoff**. Resolve all discrepancies against the evidence and rerun. Leave post-deploy items pending. If a pre-deploy check is unmet, record `status: failed` and explain why. A valid report can have a failed verdict.
+
 Follow "Specialist handoffs" in `artifacts.md`. Give the verdict and point to `verification/preflight.md`. Identify deferred checks and explain every unmet item that needs action.

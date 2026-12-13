@@ -72,8 +72,8 @@ const TRAFFIC = ['incoming agent messages', 'tool results', 'task notifications'
 // Only these labels reach the report. Hook diagnostics can contain private file excerpts.
 const REJECTION_REASONS = [
   [/\bPlaces to change\b.*\b(?:no|without)\b/, 'missing file locations'],
-  [/^no suite line|^code\.md lacks.*"Test suites"/, 'unreadable test-suite map'],
-  [/\bunchecked (?:items|pre-deploy criteria)\b/, 'unchecked checklist items'],
+  [/\bno suite line|^code\.md lacks.*"Test suites"|unreadable "Test suites" entry/, 'unreadable test-suite map'],
+  [/\bunchecked (?:items|pre-deploy criteri(?:a|on))\b|no readable acceptance checklist/, 'unchecked checklist items'],
   [/^"Rules applied" does not match/, 'rules evidence mismatch'],
   [/^"Test runs" claims runs/, 'test ledger mismatch'],
   [/^no run is recorded|^the task adds a test/, 'missing test runs'],
@@ -83,7 +83,7 @@ const REJECTION_REASONS = [
   [/\blacks the sections\b/, 'missing artifact sections'],
   [/\bfrontmatter\b|\bhas `status: /, 'invalid artifact metadata'],
   [/\bcode map\b|\bmap\.md\b|repomap\.mjs stamp/i, 'incomplete repository map'],
-  [/^"Side findings"/, 'too many side findings'],
+  [/"Side findings" has|^"Side findings"/, 'too many side findings'],
   [/\bcritical or major comments?\b/, 'inconsistent review status'],
 ];
 

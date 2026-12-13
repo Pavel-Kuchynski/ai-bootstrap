@@ -81,7 +81,8 @@ describe('usage report', () => {
     const first = failure('try1', [text(body)]);
     const out = report(t, main, {
       worker: [{ ...turn('a'), agentId: 'a1' }, first, { ...first, uuid: 'snapshot' },
-        failure('try2', body), user([result('try3', body)]), failure('edit', 'PreToolUse:Edit hook error: PRIVATE')],
+        failure('try2', 'PreToolUse:SubagentHandback hook error:\n- .sdlc/42/discovery/code.md:9 unreadable "Test suites" entry. PRIVATE\n- .sdlc/42/discovery/code.md:17 "Places to change" item has no `path:line`. PRIVATE'),
+        user([result('try3', body)]), failure('edit', 'PreToolUse:Edit hook error: PRIVATE')],
       snapshot: [{ ...turn('b'), agentId: 'a1' }, first],
       'agent-a2': [turn('c'), failure('try1', 'PreToolUse:SubagentHandback hook error:\n- PRIVATE')],
     });
