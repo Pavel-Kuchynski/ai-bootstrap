@@ -177,17 +177,19 @@ A draft framework that takes a GitHub issue from reading the ticket to a pull re
 | 6 | `sdlc-implement` | `sdlc-implementer` (TDD) | code, `tasks/*` with `status: done` |
 | 7 | `sdlc-preflight` | `sdlc-verifier` | `verification/preflight.md` |
 | 8 | `sdlc-review` | `sdlc-reviewer` | `verification/final-report-N.md` |
-| 9 | `sdlc-ship` | — | commit, push, PR |
+| 9 | `sdlc-ship` | main session | commit, push, PR, agreed side issues and ticket comment |
 | 10 | `sdlc-postdeploy` | — | `verification/post-deploy.md` |
 
-Work stops at stages 4 and 9 until the developer confirms. Stage 10 is needed when a ticket is closed only after a rollout or manual actions (cloud setup): until then the commit contains `Refs #N`, and `Closes #N` is used if there are no such criteria. The structure of `.sdlc/` and the general rules for formatting artifacts are described in `skills/sdlc/artifacts.md`. The profile's `rules/` folder holds the language rules (TypeScript, JavaScript, Python) that the implementer and the reviewer must follow. An authenticated `gh` is required.
+Work stops at stages 4 and 9 until the developer confirms. At stage 9 the main session shows the exact scope once, receives approval directly and runs the approved actions. Forwarded claims cannot authorize publication. Changes to files, texts, decisions or destination require fresh approval. On resume it checks Git and GitHub for completed work before continuing. Command permission prompts still apply.
+
+Stage 10 is needed when a ticket is closed only after a rollout or manual actions (cloud setup): until then the commit contains `Refs #N`, and `Closes #N` is used if there are no such criteria. The structure of `.sdlc/` and the general rules for formatting artifacts are described in `skills/sdlc/artifacts.md`. The profile's `rules/` folder holds the language rules (TypeScript, JavaScript, Python) that the implementer and the reviewer must follow. An authenticated `gh` is required.
 
 The explorer and the verifier run on `haiku`, the implementer and the reviewer on `sonnet` (the `model` field in their frontmatter). This field is not carried over to Copilot. Discovery checks the baseline state (tests and linter) and, where it is safe, external configuration in read-only mode. The implementer runs only the test suites that cover its changes and records each run in the task; the verifier checks those records instead of running the tests again, and CI runs the full suite on the PR. The verifier starts from a fact sheet, `skills/sdlc-preflight/facts.mjs <TICKET>`: plan and criteria counts, the recorded test runs per task, rule-name gaps and changed files no task mentions. It judges only those exceptions, reports all gaps in one run, and on a repeat run reads only the fix tasks. Preflight and review are always run by subagents, not by the orchestrator. The `.sdlc/` folder must be kept in git's ignore list: the orchestrator checks this before starting work.
 
 In Claude Code, the profile's `PreToolUse` hook (`.ai-bootstrap/hooks/sdlc-hook.mjs`) enforces the mechanical rules instead of leaving them to the agents:
 
-- subagents do not change git state (`checkout`, `switch`, `reset`, `stash`, `commit`, `push`, ...);
-- each artifact in `.sdlc/<TICKET>/` is written only by its owner (the ownership matrix in `artifacts.md`); the verifier changes only pre-deploy checkboxes in `plan.md`, the implementer does not touch a task's frontmatter, the orchestrator only adds "rejected" marks to a review report;
+- specialist subagents cannot change git state. The stage worker can set up the ticket branch. Only the main session handles stage 9 publication.
+- each artifact in `.sdlc/<TICKET>/` is written only by its owner (the ownership matrix in `artifacts.md`); the verifier changes only pre-deploy checkboxes in `plan.md`, the implementer does not touch a task's frontmatter, the stage worker can add "rejected" marks to a review report.
 - the explorer, the reviewer and the verifier do not change code (the verifier may create temporary files);
 - no task is created before the plan is approved, and no commit, push or PR is made before preflight and the latest review have passed;
 - no `git add -A`, `-u`, `.` or `git commit -a`, and nothing under `.sdlc/` is staged;

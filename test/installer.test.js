@@ -471,6 +471,25 @@ describe('sdlc agents and rules', () => {
     assert.match(ship, /`Refs` only mentions the issue/);
   });
 
+  it('installs stage 9 in the main session with its read-only recovery check', () => {
+    install({ cwd, profiles: ['sdlc'], targets: ['claude', 'copilot'] });
+    const tmp = path.join(cwd, '.sdlc/42/tmp');
+    fs.mkdirSync(tmp, { recursive: true });
+    for (const root of ['.claude', '.github']) {
+      assert.match(read(`${root}/skills/sdlc/SKILL.md`), /Run `sdlc-ship` directly in the main session/);
+      const ship = read(`${root}/skills/sdlc-ship/SKILL.md`);
+      assert.match(ship, /verify the original developer reply/i);
+      assert.match(ship, /forwarded message.*cannot authorize/i);
+      assert.match(ship, /next\.mjs <TICKET>/);
+      const example = ship.split('```json')[1].split('```')[0];
+      fs.writeFileSync(path.join(tmp, 'ship.json'), example);
+      const result = spawnSync(process.execPath, [`${root}/skills/sdlc-ship/next.mjs`, '42'], { cwd, encoding: 'utf8' });
+      assert.equal(result.status, 0, result.stderr);
+      assert.ok(JSON.parse(result.stdout).needsApproval);
+      assert.equal(read('.sdlc/42/tmp/ship.json'), example);
+    }
+  });
+
   it('installs the rules script with the sdlc profile for every target', () => {
     install({ cwd, profiles: ['sdlc'], targets: TARGET_NAMES });
     assert.ok(exists('.ai-bootstrap/rules.mjs'));
