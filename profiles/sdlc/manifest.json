@@ -55,7 +55,7 @@
     },
     {
       "event": "SubagentStart",
-      "matcher": "sdlc-explorer|sdlc-verifier|sdlc-reviewer",
+      "matcher": "sdlc-explorer|sdlc-implementer|sdlc-verifier|sdlc-reviewer",
       "script": "hooks/sdlc-hook.mjs"
     },
     {

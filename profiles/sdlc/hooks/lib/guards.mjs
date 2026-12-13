@@ -2,11 +2,12 @@
 // an empty list lets the tool call through. The text rules they enforce are in the sdlc skills and agents.
 import fs from 'node:fs';
 import path from 'node:path';
-import { loadSkillScript, subagentStop, verifierLaunchProblems } from './subagents.mjs';
+import { TASK_HANDOFF, briefArtifact, loadFacts, loadSkillScript, subagentStop, taskEvidenceProblems, verifierLaunchProblems } from './subagents.mjs';
 import { commands, ghCall, gitCall, hasFlag, optionValues, program } from './shell.mjs';
 import { BRANCH_TICKET, artifactOf, contentAfter, frontmatter, latestReport, readArtifact, relative, status } from './ticket.mjs';
 
 const MAIN = 'main';
+const TASK_FILE = /^tasks\/task(\d+)\.md$/;
 const isSdlc = (agent) => typeof agent === 'string' && agent.startsWith('sdlc-');
 const role = (agent) => (agent === 'sdlc-stage' ? MAIN : isSdlc(agent) ? agent : MAIN);
 
@@ -21,7 +22,7 @@ const OWNERS = [
   [/^discovery\/code\.md$/, ['sdlc-explorer']],
   [/^discovery\/issue\.md$/, [MAIN]],
   [/^plan\.md$/, [MAIN, 'sdlc-verifier']],
-  [/^tasks\/task\d+\.md$/, [MAIN, 'sdlc-implementer']],
+  [TASK_FILE, [MAIN, 'sdlc-implementer']],
   [/^verification\/preflight\.md$/, ['sdlc-verifier']],
   [/^verification\/final-report-\d+\.md$/, ['sdlc-reviewer', MAIN]],
   [/^verification\/post-deploy\.md$/, [MAIN]],
@@ -173,7 +174,8 @@ function fileChecks(tool, toolInput, ctx) {
   if (artifact.startsWith('tmp/')) return [];
   const before = fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : null;
 
-  if (/^tasks\/task\d+\.md$/.test(artifact) && before === null) {
+  const task = artifact.match(TASK_FILE);
+  if (task && before === null) {
     const plan = status(readArtifact(ctx.root, ticket, 'plan.md'));
     if (plan !== 'approved') return [deny('tasks-before-approval', `tasks are created only after the plan is approved; .sdlc/${ticket}/plan.md is ${plan ?? 'missing'}.`)];
   }
@@ -182,6 +184,7 @@ function fileChecks(tool, toolInput, ctx) {
   if (!owners) return [];
   if (!owners.length) return [deny('ledger', `\`${artifact}\` is the record of real test runs and is written only by sdlc-implement/run.mjs. Run the command through it instead.`)];
   if (!owners.includes(who)) {
+    if (task) return [deny('ownership', 'Only sdlc-stage and sdlc-implementer write task files. Only sdlc-stage changes task status.')];
     const by = owners.map((o) => (o === MAIN ? 'the orchestrator' : o)).join(' or ');
     return [deny('ownership', `\`${artifact}\` is written only by ${by} (artifacts.md, "Who works with which artifacts"). If its content is wrong, launch its owner again.`)];
   }
@@ -191,11 +194,34 @@ function fileChecks(tool, toolInput, ctx) {
     return [ask('plan-approval', `approve the plan of ticket ${ticket}? This sets \`status: approved\` in .sdlc/${ticket}/plan.md. Allow only if you have seen the final plan and want work to start.`)];
   }
   if (who === 'sdlc-verifier' && artifact === 'plan.md') return checkboxesOnly(before, contentAfter(tool, toolInput, before));
-  if (who === 'sdlc-implementer' && artifact.startsWith('tasks/') && frontmatter(before) !== frontmatter(contentAfter(tool, toolInput, before))) {
-    return [deny('task-frontmatter', 'the task frontmatter (`status` included) is set by the orchestrator. Change only the "Result" and "Side findings" sections.')];
-  }
+  if (task) return taskChecks(ctx, ticket, Number(task[1]), before, contentAfter(tool, toolInput, before));
   if (who === MAIN && artifact.startsWith('verification/final-report-')) return rejectedMarksOnly(tool, toolInput);
   return [];
+}
+
+// The stage shares MAIN's general permissions, but owns task transitions itself.
+async function taskChecks({ agent, root }, ticket, n, before, after) {
+  if (agent === 'sdlc-implementer' && (before === null || frontmatter(before) !== frontmatter(after))) {
+    return [deny('task-frontmatter', TASK_HANDOFF)];
+  }
+  const from = status(before);
+  const to = status(after);
+  if (before === null && to === 'todo') return [];
+  if (from === to) return [];
+  if (agent !== 'sdlc-stage') return [deny('task-frontmatter', 'Only sdlc-stage changes task status.')];
+  if (from === 'done') return [deny('task-frontmatter', `Task ${n} is already done. Continue with the next task or create a new fix task.`)];
+  if (from === 'todo' && to === 'in-progress') return [];
+  if (from !== 'in-progress' || to !== 'done') return [deny('task-frontmatter', 'Create tasks as todo, then move them to in-progress before marking them done.')];
+
+  // Check the saved evidence without consuming an implementer stop retry.
+  if (before.replace(/^status:[ \t]*in-progress/m, 'status: done') !== after) {
+    return [deny('task-frontmatter', 'Change only the status line after checking the saved Result.')];
+  }
+  const facts = await loadFacts(root);
+  const task = facts?.readTasks(root, ticket).find((t) => t.n === n);
+  if (!task) return [deny('task-evidence', `Could not read task ${n} with sdlc-preflight/facts.mjs.`)];
+  const problems = await taskEvidenceProblems(facts, root, ticket, task);
+  return problems.length ? [deny('task-evidence', `Keep task ${n} in progress. Delegate these gaps to sdlc-implementer:\n${problems.join('\n')}`)] : [];
 }
 
 function repoChecks(file, who) {
@@ -238,7 +264,12 @@ async function agentChecks(toolInput, ctx) {
   if (!branchTicket) found.push(deny('branch', `the working copy is on \`${ctx.branch || 'a detached HEAD'}\`, not on a ticket branch (<type>/<TICKET>-<slug>). Subagents on the wrong branch work for nothing: find out why the branch changed (\`git reflog\`) before launching ${type}.`));
   else if (named.length && !named.includes(branchTicket)) found.push(deny('branch', `the brief is for ticket ${[...new Set(named)].join(', ')}, but the branch \`${ctx.branch}\` is ticket ${branchTicket}. Switch to the ticket branch first.`));
   else if (!fs.existsSync(path.join(ctx.root, '.sdlc', branchTicket))) found.push(deny('branch', `the branch \`${ctx.branch}\` is ticket ${branchTicket}, but .sdlc/${branchTicket}/ does not exist.`));
-  else if (type === 'sdlc-verifier') {
+  else if (type === 'sdlc-implementer') {
+    const artifact = briefArtifact(toolInput.prompt, branchTicket);
+    if (artifact && TASK_FILE.test(artifact) && status(readArtifact(ctx.root, branchTicket, artifact)) === 'done') {
+      found.push(deny('implementer-launch', `${artifact} is already done. Resume sdlc-stage with the saved Result and continue to the next task or preflight.`));
+    }
+  } else if (type === 'sdlc-verifier') {
     const unfinished = await verifierLaunchProblems(ctx.root, branchTicket);
     if (unfinished.length) found.push(deny('verifier-launch', `preflight would fail: ${unfinished.join('; ')}. Finish the tasks in sdlc-implement (a task is done only with its test runs recorded, and every suite that covers a changed file has a fresh run), then launch the verifier.`));
   }

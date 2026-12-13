@@ -162,9 +162,29 @@ describe('sdlc hook: artifact ownership', () => {
   });
 
   it('keeps the implementer out of the task frontmatter', async () => {
-    assert.equal((await edit('.sdlc/42/tasks/task1.md', '## Result\n', '## Result\nDone.\n', 'sdlc-implementer')).decision, null);
-    assert.match((await edit('.sdlc/42/tasks/task1.md', 'status: in-progress', 'status: done', 'sdlc-implementer')).reason, /set by the orchestrator/);
-    assert.equal((await edit('.sdlc/42/tasks/task1.md', 'status: in-progress', 'status: done')).decision, null);
+    const file = '.sdlc/42/tasks/task1.md';
+    assert.equal((await edit(file, '## Result\n', '## Result\nDone.\n', 'sdlc-implementer')).decision, null);
+    assert.match((await edit(file, 'status: in-progress', 'status: done', 'sdlc-implementer')).reason, /sdlc-stage.*Result.*Test runs/);
+    assert.equal((await writeTool(file, doc('done'), 'sdlc-implementer')).decision, 'deny');
+    assert.equal((await edit(file, 'ticket: 42', 'ticket: 43', 'sdlc-implementer')).decision, 'deny');
+    assert.equal((await edit(file, 'status: in-progress', 'status: done', 'sdlc-reviewer')).decision, 'deny');
+  });
+
+  it('reserves task transitions for sdlc-stage and checks evidence before completion', async () => {
+    const file = '.sdlc/42/tasks/task1.md';
+    write(file, doc('todo'));
+    for (const agent of [undefined, 'general-purpose', 'sdlc-implementer']) {
+      assert.equal((await edit(file, 'status: todo', 'status: in-progress', agent)).decision, 'deny');
+    }
+    assert.equal((await edit(file, 'status: todo', 'status: in-progress', 'sdlc-stage')).decision, null);
+    write(file, doc('in-progress', '## Result\n'));
+    const finish = () => edit(file, 'status: in-progress', 'status: done', 'sdlc-stage');
+    assert.match((await finish()).reason, /Result.*empty/);
+    write(file, doc('in-progress', '## Result\nChecked export.\n\nTest runs:\n- Lint: `check` - clean\n'));
+    assert.match((await finish()).reason, /ledger/);
+    write('.sdlc/42/ledger.jsonl', '{"task":1,"kind":"Lint","command":"check","exit":0}\n');
+    assert.equal((await finish()).decision, null);
+    assert.equal((await writeTool(file, doc('done'), 'sdlc-stage')).decision, 'deny');
   });
 
   it('lets the verifier tick only pre-deploy checkboxes in plan.md', async () => {
@@ -204,6 +224,17 @@ describe('sdlc hook: launching subagents', () => {
   const launch = (input) => decide('Agent', { description: 'd', prompt: 'Ticket folder .sdlc/42/, task 1.', ...input });
 
   it('allows a launch on the ticket branch', async () => assert.equal((await launch({ subagent_type: 'sdlc-implementer' })).decision, null));
+
+  it('skips a completed task on restart without blocking a fix that references it', async () => {
+    const first = '.sdlc/42/tasks/task1.md';
+    write(first, doc('done'));
+    write('.sdlc/42/tasks/task2.md', doc('in-progress'));
+    const implement = (n) => launch({ subagent_type: 'sdlc-implementer',
+      prompt: `SDLC skill: sdlc-implement\nSDLC artifact: .sdlc/42/tasks/task${n}.md\nSee ${first}.` });
+    assert.match((await implement(1)).reason, /already done/);
+    assert.equal((await edit(first, 'status: done', 'status: in-progress', 'sdlc-stage')).decision, 'deny');
+    assert.equal((await implement(2)).decision, null);
+  });
 
   it('denies a model override', async () => assert.match((await launch({ subagent_type: 'sdlc-verifier', model: 'opus' })).reason, /do not override the model/));
 
