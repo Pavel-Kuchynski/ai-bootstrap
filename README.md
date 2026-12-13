@@ -126,6 +126,8 @@ contains: '\b(boto3|botocore)\b'
 
 The `sdlc` profile ships such rules for TypeScript, JavaScript (including async code that updates the UI), frontend DOM code, CSS and Python, including Python rules for AWS Lambda code (AWS, logging, naming, error handling, SQS, testing, review). The old `globs` field is rejected with an error: rename it to `paths`.
 
+For `python-lambda-sqs`, the script checks candidate files for consumer code. A queue declaration or stack assertion alone does not require the rule. A file that also handles SQS events still gets it. Planning output and preflight facts explain uncertain matches per file. Only required rules appear in `--names` and the preflight comparison.
+
 For such rules, `.ai-bootstrap/rules.mjs` and the index `.ai-bootstrap/rules.json` are installed into the repository:
 
 ```bash

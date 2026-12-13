@@ -1,6 +1,6 @@
 ---
 description: Conventions for SQS-triggered Python Lambdas (raise vs return, failure flow, state machine, timeouts)
-contains: '["'']Records["'']|\b(SQS|sqs)\b'
+contains: '["'']Records["'']|\b(SQS|sqs|SQSEvent|SQSRecord|sqs_handler|batchItemFailures)\b'
 paths:
   - "**/*.py"
 ---
@@ -8,6 +8,7 @@ paths:
 ## SQS-triggered Lambdas
 
 Applies only to Lambdas triggered by SQS that return no API Gateway response. API Gateway handlers follow `python-lambda-errors` instead.
+Queue definitions, stack assertions and producers alone do not qualify. In a mixed file, apply these conventions to the consumer code.
 
 ### Input
 

@@ -330,11 +330,13 @@ export async function collect(root, ticket, requestedBase) {
   const coverage = map.suites.length ? suiteCoverage(root, map, ticketFiles, changed, ledger) : null;
 
   const rulesModule = await loadRulesModule(root);
-  const matcher = rulesModule && ((file) => rulesModule.matchRules([path.join(root, file)], rulesModule.rules, root).map((r) => r.name));
-  const gaps = matcher ? [] : null;
-  if (matcher) {
+  const gaps = rulesModule ? [] : null;
+  const ruleReviews = [];
+  if (rulesModule) {
     for (const file of ticketFiles.filter((f) => fs.existsSync(path.join(root, f)))) {
-      const expected = matcher(file);
+      const { matched, reviews } = rulesModule.resolveRules([file], rulesModule.rules, root);
+      const expected = matched.map((r) => r.name);
+      ruleReviews.push(...reviews);
       const records = tasks.filter((t) => t.rules.has(file));
       if (!records.length) {
         if (expected.length) gaps.push({ task: null, file, expected, recorded: null });
@@ -360,6 +362,7 @@ export async function collect(root, ticket, requestedBase) {
     unmentioned,
     coverage,
     gaps,
+    ruleReviews,
     committed: git(root, ['diff', '--shortstat', `${base}...HEAD`]).trim() || 'no committed changes',
     uncommitted: git(root, ['diff', '--shortstat', 'HEAD']).trim(),
     untracked: git(root, ['ls-files', '--others', '--exclude-standard']).split('\n').filter(Boolean).length,
@@ -409,6 +412,7 @@ export function render(f) {
     '',
     '## Rule-name gaps',
     ...(f.gaps ? list(f.gaps.map(gapLine)) : ['- not checked: .ai-bootstrap/rules.mjs not found']),
+    ...(f.ruleReviews.length ? ['', '## Rule applicability for review', ...list(f.ruleReviews.map((note) => `- ${note}`))] : []),
     '',
     '## Changed files no task mentions',
     ...list(f.unmentioned.map((file) => `- \`${file}\``)),

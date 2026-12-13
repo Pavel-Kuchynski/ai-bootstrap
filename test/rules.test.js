@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { install } from '../src/installer.js';
-import { globToRegExp, matchRules, render, renderNames } from '../profiles/sdlc/agents/scripts/rules.mjs';
+import { globToRegExp, matchRules, render, renderNames, resolveRules } from '../profiles/sdlc/agents/scripts/rules.mjs';
 
 const SCRIPT = path.join(import.meta.dirname, '..', 'profiles', 'sdlc', 'agents', 'scripts', 'rules.mjs');
 const FAKE_RULES = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'fake-rules.json'), 'utf8'));
@@ -416,6 +416,25 @@ describe('bundled language rules', () => {
 
   it('combines the rules of mixed files in one call', () => {
     assert.deepEqual(headings(['a.py', 'b.ts', 'c.md']).sort(), ['Python', 'TypeScript']);
+  });
+
+  it('distinguishes SQS consumers from producers and flags ambiguous event evidence', () => {
+    const rules = JSON.parse(fs.readFileSync(path.join(cwd, '.ai-bootstrap', 'rules.json'), 'utf8'));
+    const decide = (text) => {
+      const { matched, reviews } = resolveRules(['worker.py'], rules, SCRIPT_ROOT, () => text);
+      return { required: names(matched).includes('python-lambda-sqs'), reviews };
+    };
+    assert.deepEqual(decide('boto3.client("sqs").send_message(MessageBody=data)'), { required: false, reviews: [] });
+    assert.equal(decide("def parse(data):\n    return data.get('Records')[0].get('body')").required, true);
+    assert.equal(decide('async def consume(msg: SQSEvent, ctx):\n    await run(msg.records)').required, true);
+    assert.equal(decide(null).required, true, 'unknown content still gets all candidate rules');
+
+    const fixture = decide('sample = {"Records": []}');
+    assert.equal(fixture.required, false);
+    assert.match(fixture.reviews.join('\n'), /worker\.py.*python-lambda-sqs.*advisory.*Records/);
+    const delegated = decide('def handler(event, context):\n    consume(event["Records"])');
+    assert.equal(delegated.required, true);
+    assert.match(delegated.reviews.join('\n'), /required.*Records.*event source/);
   });
 });
 
