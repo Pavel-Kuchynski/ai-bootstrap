@@ -50,22 +50,22 @@ describe('install', () => {
   it('carries existing documentation claims from planning through implementation and review', () => {
     assert.match(read('.claude/skills/sdlc-plan/SKILL.md'), /Docs impact.*claim.*code.*config/i);
     assert.match(read('.claude/skills/sdlc-tasks/SKILL.md'), /Done when.*claim.*code.*config/i);
-    assert.match(read('.claude/agents/sdlc-implementer.md'), /compare.*existing claim.*code.*config/i);
+    assert.match(read('.claude/skills/sdlc-implement/implementer.md'), /compare.*existing claim.*code.*config/i);
     assert.match(read('.claude/skills/sdlc-implement/SKILL.md'), /Result.*claim.*code.*config/i);
-    assert.match(read('.claude/agents/sdlc-reviewer.md'), /claim.*code.*config/i);
+    assert.match(read('.claude/skills/sdlc-review/reviewer.md'), /claim.*code.*config/i);
   });
 
   it('keeps permission cases, skipped checks and runtime evidence distinct through review', () => {
     const tasks = read('.claude/skills/sdlc-tasks/SKILL.md');
-    const implementer = read('.claude/agents/sdlc-implementer.md');
+    const implementer = read('.claude/skills/sdlc-implement/implementer.md');
     for (const text of [tasks, implementer]) {
       assert.match(text, /success.*failure.*missing resource/i);
       assert.match(text, /out.of.scope.*den/i);
     }
     assert.match(implementer, /Result.*skipped.*why/i);
     assert.match(read('.claude/skills/sdlc-implement/SKILL.md'), /skipped.*required/i);
-    assert.match(read('.claude/agents/sdlc-verifier.md'), /policy.*runtime/i);
-    const reviewer = read('.claude/agents/sdlc-reviewer.md');
+    assert.match(read('.claude/skills/sdlc-preflight/verifier.md'), /policy.*runtime/i);
+    const reviewer = read('.claude/skills/sdlc-review/reviewer.md');
     assert.match(reviewer, /independently.*failure.*scope/i);
     assert.match(reviewer, /policy.*runtime/i);
   });
@@ -218,8 +218,8 @@ describe('specialist handoff', () => {
     const orchestrator = read('.claude/skills/sdlc/SKILL.md');
     assert.ok(orchestrator.includes(instruction));
     assert.match(orchestrator, /implementation and fix-round brief.*sdlc-stage.*task status/i);
-    assert.match(read('.claude/agents/sdlc-implementer.md'), /sdlc-stage.*changes task status.*Never edit frontmatter/i);
-    assert.match(read('.claude/agents/sdlc-stage.md'), /resume.*skip .*done.*check.*Result/i);
+    assert.match(read('.claude/skills/sdlc-implement/implementer.md'), /sdlc-stage.*changes task status.*Never edit frontmatter/i);
+    assert.match(read('.claude/skills/sdlc-implement/SKILL.md'), /read the saved status.*Skip `done`[\s\S]*saved work.*step 5/i);
     assert.match(read('.claude/skills/sdlc-implement/SKILL.md'), /every.*brief.*fix.*retr.*sdlc-stage/i);
     for (const skill of ['sdlc-preflight', 'sdlc-review']) {
       assert.match(read(`.claude/skills/${skill}/SKILL.md`), /fix.*sdlc-stage.*status/i);
@@ -232,7 +232,7 @@ describe('specialist handoff', () => {
     allRuns();
     const summary = await taskDigest();
     assert.match(summary, /Test runs: Red 1, Green 1, Subset 1, Lint 1/);
-    const example = read('.claude/agents/sdlc-implementer.md').split('\n').find((line) => line.includes(taskPath + '#result'));
+    const example = read('.claude/skills/sdlc-implement/implementer.md').split('\n').find((line) => line.includes(taskPath + '#result'));
     const relay = relayExample('Success');
     assert.ok(example && example.length <= 1000);
     assert.ok(`${relay}\n${summary}`.length <= 1000);
@@ -241,6 +241,21 @@ describe('specialist handoff', () => {
     assert.ok(read(taskPath).includes(result));
     assert.match(read(taskPath), /status: in-progress/);
     assert.equal(await finish(taskPath), undefined);
+  });
+
+  it('retains both Red attempts when a setup error precedes the expected failure and Green', async () => {
+    const result = fullResult().replace('- Red: `pytest test_a.py` - 1 failed: NameError', [
+      '- Red: `pytest test_a.py` - setup error: missing fixture',
+      '- Red: `pytest test_a.py` - 1 failed: expected 2 rows, got 0',
+    ].join('\n'));
+    write(taskPath, task('in-progress', { result }));
+    ledger([['Red', 2], ['Red', 1], ['Green', 0], ['Subset', 0], ['Lint', 0]]);
+    assert.match(await taskDigest(), /Test runs: Red 2, Green 1/);
+    assert.equal(await finish(taskPath), undefined);
+    write(taskPath, task('done', { result }));
+    const facts = (await start('sdlc-verifier')).hookSpecificOutput.additionalContext;
+    assert.match(facts, /ledger Red 2, Green 1/);
+    assert.match(facts, /## Runs without ledger evidence .*\n- none/);
   });
 
   it('calls out missing Green evidence while the task stays in progress', async () => {

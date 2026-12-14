@@ -20,9 +20,21 @@ All artifacts of a ticket live in `.sdlc/<TICKET>/`, where `<TICKET>` is the Git
 - Preserve the artifacts of completed stages. The verifier and `sdlc-postdeploy` update the acceptance-criteria checkboxes in `plan.md`. The stage worker records dated working constraints and process notes. At stage 9 the main session records side-finding decisions in "Process notes". If the plan changes after approval, add a "Plan changes" section with the date and reason. Keep the original "Changes" section as the approved list of edits.
 - Artifacts belong to whoever creates them (see the matrix below). The main session writes only the stage 9 entries allowed for `sdlc-ship`. For incorrect results in `preflight.md` or `final-report-N.md`, relaunch the responsible subagent.
 
-## Specialist handoffs
+## Shared specialist rules
 
-In Claude Code, the explorer and verifier run `node .ai-bootstrap/hooks/validate.mjs <discovery|preflight> <TICKET>` from the repository root before drafting a handoff. The command reads the saved files and reports all detected problems together. Exit code 0 means the artifact is consistent, 1 means it needs corrections and 2 means the command could not run. Validation leaves files and retry counts unchanged. The submission hook repeats the checks and verifies freshness against the agent's start time.
+These rules apply to `sdlc-explorer`, `sdlc-implementer`, `sdlc-verifier` and `sdlc-reviewer`. Use `.claude/` or `.github/` for `<settings>`, matching the installed skill.
+
+- Do not switch branches or change git state. This includes checkout, switch, reset, stash and commit. If the working copy is on the wrong branch, stop and report it.
+- Write only the artifacts assigned to your role in [the ownership table](#who-works-with-which-artifacts). Only the implementer changes project code. For implementation, preflight and review, follow the plan's "Working constraints" as part of your brief.
+- Record [Side findings](#side-findings) in your artifact and follow [Handoffs](#handoffs) when returning your result.
+
+### File-specific rules
+
+For the implementer and reviewer, file-specific rules are mandatory. Run `node "$(git rev-parse --show-cdup).ai-bootstrap/rules.mjs" <file> [<file>...]` with paths relative to your current directory. The script path works from any subfolder. Read the entire output and follow it. Continue if it says "No file-specific rules apply". If the script is missing or fails, stop and report it. The reviewer can use the full output provided by the launch hook.
+
+## Handoffs
+
+In Claude Code, before drafting a handoff, the explorer runs `node .ai-bootstrap/hooks/validate.mjs discovery <TICKET>` and the verifier runs `node .ai-bootstrap/hooks/validate.mjs preflight <TICKET>` from the repository root. Exit code 0 means the artifact is consistent, 1 means it needs corrections and 2 means the command could not run. Fix all reported discrepancies together against the evidence, using Edit for discovery, then rerun. Report unresolved blockers. Validation leaves files and retry counts unchanged. The submission hook repeats the checks and verifies freshness against the agent's start time.
 
 Keep the full evidence in the artifact. For routine success, aim for at most 1,000 characters in the message. Identify the ticket and task or stage, outcome, evidence path and section, skipped or failed checks (why and any retry outcome, or "none"), and next action. Leave file lists, command logs and rule lists in the artifact.
 
@@ -63,7 +75,9 @@ Entry: what the area does, its entry points (a file and a symbol, no line number
 
 ## Side findings
 
-Anything the executor notices outside the scope of their task (vulnerabilities in dependencies, outdated mentions in docs and skills, unused dependencies, unclosed gaps in checks) is recorded in the "Side findings" section of their own artifact: `code.md`, the task's "Result", `preflight.md`, `final-report-N.md`. A side finding is something the developer may want to act on. These are not findings: a confirmation that nothing is wrong ("no defect found", "pre-existing changes untouched"), tool noise, a point the plan already accepts. List only what is new: leave out what an earlier artifact already lists. At most 5 per artifact, one line each. At stage 9 the main session collects them for the developer (the status script and the commit gate count a finding once when later artifacts restate it in similar words). A finding that did not make it into the summary will not be seen by the developer. For each finding the developer decides whether to fix it in the ticket, open a separate issue, or reject it. Record the decision at once as a dated row in the "Process notes" of `plan.md`: `finding | decision (fix here / issue / reject) | issue #`. Wait for direct shipping approval before opening issues. Update the same row with the verified issue number.
+Record actionable problems you notice outside the task, such as vulnerable dependencies, unused packages, outdated documentation or gaps in checks. Use the "Side findings" section of `code.md`, `tasks/task<N>.md`, `preflight.md` or `final-report-N.md`. List at most 5 new items per artifact, one line each. Use "none" for an empty list. Leave out findings from earlier artifacts, tool noise, points the plan already accepts, task summaries and confirmations such as "no defect found" or "pre-existing changes untouched".
+
+At stage 9 the main session collects them for the developer (the status script and the commit gate count a finding once when later artifacts restate it in similar words). A finding that did not make it into the summary will not be seen by the developer. For each finding the developer decides whether to fix it in the ticket, open a separate issue, or reject it. Record the decision at once as a dated row in the "Process notes" of `plan.md`: `finding | decision (fix here / issue / reject) | issue #`. Wait for direct shipping approval before opening issues. Update the same row with the verified issue number.
 
 ## Public repository
 

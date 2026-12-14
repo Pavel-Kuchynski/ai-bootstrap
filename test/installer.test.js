@@ -388,22 +388,6 @@ describe('profiles', () => {
     for (const name of listProfiles()) plan({ profiles: [name], targets: TARGET_NAMES });
   });
 
-  it('runs mechanical sdlc subagents on haiku and the rest on sonnet', () => {
-    const models = {
-      'sdlc-stage.md': 'sonnet',
-      'sdlc-explorer.md': 'haiku',
-      'sdlc-verifier.md': 'haiku',
-      'sdlc-implementer.md': 'sonnet',
-      'sdlc-reviewer.md': 'sonnet',
-    };
-    const dir = path.join(import.meta.dirname, '..', 'profiles', 'sdlc', 'agents');
-    const files = fs.readdirSync(dir).filter((f) => f.endsWith('.md'));
-    assert.deepEqual(files.sort(), Object.keys(models).sort());
-    for (const f of files) {
-      assert.equal(parseFrontmatter(fs.readFileSync(path.join(dir, f), 'utf8')).data.model, models[f], f);
-    }
-  });
-
   it('lists every sdlc skill folder in the manifest', () => {
     const root = path.join(import.meta.dirname, '..', 'profiles', 'sdlc');
     const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
@@ -433,20 +417,86 @@ describe('parseFrontmatter', () => {
 
 describe('sdlc agents and rules', () => {
   const profiles = path.join(import.meta.dirname, '..', 'profiles');
+  const roles = {
+    stage: ['sdlc', 'sonnet', 'Read, Grep, Glob, Bash, Write, Edit, Skill'],
+    explorer: ['sdlc-discovery', 'haiku', 'Read, Grep, Glob, Bash, Write, Edit'],
+    implementer: ['sdlc-implement', 'sonnet', 'Read, Grep, Glob, Edit, Write, Bash'],
+    verifier: ['sdlc-preflight', 'haiku', 'Read, Grep, Glob, Bash, Edit, Write'],
+    reviewer: ['sdlc-review', 'sonnet', 'Read, Grep, Glob, Bash, Write'],
+  };
+  const instructions = (role) => fs.readFileSync(path.join(profiles, 'sdlc', 'skills', roles[role][0], `${role}.md`), 'utf8');
+
+  it('keeps each SDLC agent a launcher for one installed skill role', () => {
+    const agents = fs.readdirSync(path.join(profiles, 'sdlc', 'agents')).filter((f) => f.endsWith('.md'));
+    assert.deepEqual(agents.sort(), Object.keys(roles).map((role) => `sdlc-${role}.md`).sort());
+    install({ cwd, profiles: ['sdlc'], targets: ['claude', 'copilot'] });
+    for (const [role, [skill, model, tools]] of Object.entries(roles)) {
+      for (const [root, suffix] of [['.claude', '.md'], ['.github', '.agent.md']]) {
+        const agent = `sdlc-${role}`;
+        const { data, body } = parseFrontmatter(read(`${root}/agents/${agent}${suffix}`));
+        assert.equal(data.name, agent);
+        assert.equal(data.model, root === '.claude' ? model : undefined, agent);
+        assert.equal(data.tools, root === '.claude' ? tools : undefined, agent);
+        const entry = `skills/${skill}/${role}.md`;
+        assert.equal(body.trim(), `Read and follow \`${entry}\` in the installed assistant settings directory (\`.claude/\` or \`.github/\`).`, agent);
+        assert.ok(read(`${root}/skills/${skill}/SKILL.md`).includes(`](${role}.md)`), entry);
+        const content = read(`${root}/${entry}`);
+        assert.ok(content.includes(role === 'stage' ? '](artifacts.md)' : '](../sdlc/artifacts.md)'), entry);
+      }
+    }
+  });
+
+  it('loads initialization, stage routing and publication limits from the sdlc skill', () => {
+    const stage = instructions('stage');
+    assert.match(stage, /sdlc-init.*status\.mjs <TICKET>/);
+    assert.match(stage, /<requested-skill>\/SKILL\.md/);
+    assert.match(stage, /sdlc-ship.*blocked.*main session/);
+    for (const outcome of ['done', 'delegate', 'question', 'blocked']) assert.ok(stage.includes(`- \`${outcome}\``));
+  });
+
+  it('routes review and restart through the same shipping handoff without requiring a digest', () => {
+    const review = fs.readFileSync(path.join(profiles, 'sdlc/skills/sdlc-review/SKILL.md'), 'utf8');
+    assert.match(review, /status: passed.*\.\.\/sdlc\/stage\.md#shipping-handoff/);
+    const stage = instructions('stage');
+    assert.match(stage, /## Shipping handoff\s+.*initialization or review.*stage 9/i);
+    assert.match(stage, /minor findings.*latest.*final-report-N\.md/i);
+    assert.match(stage, /without a matching digest.*read.*Comments/i);
+  });
+
+  it('allows repeat preflight to substantiate carried results before replacing the report', () => {
+    const brief = fs.readFileSync(path.join(profiles, 'sdlc/skills/sdlc-preflight/SKILL.md'), 'utf8');
+    assert.match(brief, /repeat check.*fix task.*prior.*preflight\.md/i);
+    assert.doesNotMatch(brief, /prior preflight's frontmatter/);
+    const verifier = instructions('verifier');
+    assert.match(verifier, /Repeat run.*Working constraints.*Acceptance criteria/);
+    assert.match(verifier, /previous.*preflight\.md.*Tasks.*Acceptance criteria.*Tests.*Post-deploy/);
+    assert.match(verifier, /unaffected.*carried over/i);
+    assert.match(verifier, /missing.*recheck/i);
+  });
+
+  it('separates expected Red evidence from unresolved failures in the preflight verdict', () => {
+    const verifier = instructions('verifier');
+    assert.match(verifier, /expected.*Red.*failure.*passing.*Green/i);
+    assert.match(verifier, /setup error.*resolved only.*same test.*expected failure.*passing `Green`/i);
+    assert.match(verifier, /checks expected to pass.*latest.*same check.*ledger/i);
+    assert.match(verifier, /unresolved failure.*unmet/i);
+    assert.match(verifier, /status: passed.*step 6/);
+    assert.doesNotMatch(verifier, /a recorded run failed and|they are green/);
+  });
 
   it('implementer and reviewer must look rules up with the script', () => {
-    for (const agent of ['sdlc-implementer', 'sdlc-reviewer']) {
-      const text = fs.readFileSync(path.join(profiles, 'sdlc', 'agents', `${agent}.md`), 'utf8');
-      assert.match(text, /node "\$\(git rev-parse --show-cdup\)\.ai-bootstrap\/rules\.mjs" <file>/, agent);
-      assert.match(text, /mandatory/, agent);
+    const shared = fs.readFileSync(path.join(profiles, 'sdlc', 'skills', 'sdlc', 'artifacts.md'), 'utf8');
+    assert.match(shared, /### File-specific rules\s+.*mandatory.*node "\$\(git rev-parse --show-cdup\)\.ai-bootstrap\/rules\.mjs" <file>/);
+    for (const role of ['implementer', 'reviewer']) {
+      assert.ok(instructions(role).includes('../sdlc/artifacts.md#file-specific-rules'), role);
     }
   });
 
   it('implementer records the --names output and the verifier compares it through the fact sheet', () => {
-    const implementer = fs.readFileSync(path.join(profiles, 'sdlc', 'agents', 'sdlc-implementer.md'), 'utf8');
+    const implementer = instructions('implementer');
     assert.ok(implementer.includes('node "$(git rev-parse --show-cdup).ai-bootstrap/rules.mjs" --names <changed files>'));
     assert.match(implementer, /Rules applied \(from rules\.mjs --names\):/);
-    const verifier = fs.readFileSync(path.join(profiles, 'sdlc', 'agents', 'sdlc-verifier.md'), 'utf8');
+    const verifier = instructions('verifier');
     assert.ok(verifier.includes('node <settings>/skills/sdlc-preflight/facts.mjs <TICKET>'));
     assert.match(verifier, /"Rules applied"/);
     assert.match(verifier, /Do not run `rules\.mjs` without `--names`/);
@@ -460,7 +510,7 @@ describe('sdlc agents and rules', () => {
 
   it('plans docs with the code and passes convention files to subagents', () => {
     const read = (rel) => fs.readFileSync(path.join(profiles, 'sdlc', rel), 'utf8');
-    assert.match(read('agents/sdlc-explorer.md'), /## Docs and conventions/);
+    assert.match(instructions('explorer'), /## Docs and conventions/);
     assert.match(read('skills/sdlc-plan/SKILL.md'), /Docs impact/);
     assert.match(read('skills/sdlc-tasks/SKILL.md'), /"Docs impact" item/);
     assert.match(read('skills/sdlc-implement/SKILL.md'), /convention files from "Docs and conventions"/);
