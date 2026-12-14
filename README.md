@@ -1,74 +1,37 @@
 # ai-bootstrap
 
-A catalog of agents, skills and rules for AI assistants, grouped into profiles. Installs into any repository with a single command via npm.
+A catalog of agents, skills and rules for AI assistants, grouped into profiles.
+
+## Install from GitHub
+
+You need Node.js 20+, npm and Git with read access to [Pavel-Kuchynski/ai-bootstrap](https://github.com/Pavel-Kuchynski/ai-bootstrap). Run this command from the root of the repository where you want to install the profiles.
 
 ```bash
-npx @pavel-kuchynski/ai-bootstrap list                  # available profiles
-npx @pavel-kuchynski/ai-bootstrap install developer     # install a profile (together with base), asks which tools to use
-npx @pavel-kuchynski/ai-bootstrap install base -t claude  # no prompt: Claude Code only
-npx @pavel-kuchynski/ai-bootstrap install base --dry-run  # show changes without writing
-npx @pavel-kuchynski/ai-bootstrap status                # what is installed and what was changed locally
-npx @pavel-kuchynski/ai-bootstrap sync                  # regenerate after updating the package
-npx @pavel-kuchynski/ai-bootstrap uninstall developer   # remove a profile (--all removes everything)
-```
-
-There is a third-party package named `ai-bootstrap` on npm. That is why this package is scoped, and `npx ai-bootstrap` without the scope must not be used: it would download someone else's code. After installation the command itself is called `ai-bootstrap`.
-
-## Running without publishing to npm
-
-All commands are run in the repository where the agents will be installed. Example: `C:\programm\demo_session`.
-
-### `npm link`: for developing ai-bootstrap
-
-Creates a global link to the working copy. Changes to profiles and code take effect immediately, without rebuilding.
-
-```powershell
-cd C:\programm\ai-bootstrap
-npm link
-
-cd C:\programm\demo_session
-ai-bootstrap list
-ai-bootstrap install developer
-```
-
-Remove the link: `npm unlink -g @pavel-kuchynski/ai-bootstrap`.
-
-### `npm pack`: check the package the way it will be published
-
-Only files listed in `files` in `package.json` end up in the archive. This shows whether any file was forgotten.
-
-```powershell
-cd C:\programm\ai-bootstrap
-npm pack                     # creates pavel-kuchynski-ai-bootstrap-0.1.0.tgz
-
-cd C:\programm\demo_session
-npx --package C:\programm\ai-bootstrap\pavel-kuchynski-ai-bootstrap-0.1.0.tgz ai-bootstrap install developer
-```
-
-`--package` is required: `npx <path to .tgz>` without it runs nothing.
-
-### Verdaccio: local npm registry
-
-Needed to test exactly the command that users will run (`npx @pavel-kuchynski/ai-bootstrap ...`).
-
-```powershell
-npx verdaccio                                         # in a separate terminal, registry at http://localhost:4873
-
-cd C:\programm\ai-bootstrap
-npm adduser --registry http://localhost:4873          # once, any login and password
-npm publish --registry http://localhost:4873          # for a new publish, bump "version"
-
-cd C:\programm\demo_session
-npx --registry http://localhost:4873 @pavel-kuchynski/ai-bootstrap install developer
-```
-
-### Straight from GitHub
-
-```powershell
 npx --allow-git=all github:Pavel-Kuchynski/ai-bootstrap install developer
 ```
 
-In npm 12, installing packages from git is forbidden by default (`EALLOWGIT`), so the `--allow-git=all` flag is required. npm clones the repository via git using your credentials, so a private repository works too. A `https://github.com/.../archive/...tar.gz` archive won't work for a private repository: npm downloads it without authorization and gets a 404. Archives also require the `--allow-remote=all` flag.
+`npx` runs the CLI directly from GitHub. The first install asks which AI tools you use, then installs `developer` and its parent profile `base`. npm 12 requires `--allow-git=all` to allow Git dependencies.
+
+Keep the `github:Pavel-Kuchynski/ai-bootstrap` argument in every `npx` command. Running `npx ai-bootstrap` can download an unrelated package from npm.
+
+### Manage profiles
+
+```bash
+# List available profiles
+npx --allow-git=all github:Pavel-Kuchynski/ai-bootstrap list
+
+# Preview a Claude Code installation without writing files
+npx --allow-git=all github:Pavel-Kuchynski/ai-bootstrap install base --target claude --dry-run
+
+# Check installed profiles and local changes
+npx --allow-git=all github:Pavel-Kuchynski/ai-bootstrap status
+
+# Apply upstream changes to installed profiles
+npx --allow-git=all github:Pavel-Kuchynski/ai-bootstrap sync
+
+# Remove a profile or use --all to remove everything
+npx --allow-git=all github:Pavel-Kuchynski/ai-bootstrap uninstall developer
+```
 
 ## Choosing tools
 
@@ -152,7 +115,13 @@ The glob is relative to the repository root: `**`, `*`, `?`, `{a,b}`. A glob wit
 
 ## The `architect` profile
 
-Install with `npx @pavel-kuchynski/ai-bootstrap install architect --target claude,copilot`, or choose either target. Invoke the `architect` skill in the main assistant session with an idea, brief, or issue link. The orchestrator routes work to one specialist per stage and relays their questions and results. You can stop at a plan, request drafts or ask for publication.
+Install for both Claude Code and GitHub Copilot, or pass just one target.
+
+```bash
+npx --allow-git=all github:Pavel-Kuchynski/ai-bootstrap install architect --target claude,copilot
+```
+
+Invoke the `architect` skill in the main assistant session with an idea, brief, or issue link. The orchestrator routes work to one specialist per stage and relays their questions and results. You can stop at a plan, request drafts or ask for publication.
 
 | Stage skill | Sub-agent | Output |
 | --- | --- | --- |
@@ -229,7 +198,7 @@ The hook log shows what the hooks did during a ticket: which checks denied a cal
 1. **Install the profile for Claude Code** in the target repository, or `sync` an existing install so the hooks are current:
 
    ```bash
-   npx @pavel-kuchynski/ai-bootstrap install sdlc --target claude
+   npx --allow-git=all github:Pavel-Kuchynski/ai-bootstrap install sdlc --target claude
    ```
 
 2. **Turn the log on** with the environment variable `SDLC_HOOKS_LOG=1`. Either for every session in this repository, in `.claude/settings.local.json` (your personal settings; keep the file out of git):
@@ -324,4 +293,17 @@ test/
 2. `npm run validate`: checks all profiles and renders them for all targets.
 3. `npm test`.
 
-Requires Node.js 20+.
+### Test a local checkout
+
+Use `npm link` to run the CLI from your working copy while developing ai-bootstrap. Changes to profiles and code take effect immediately.
+
+```powershell
+cd C:\programm\ai-bootstrap
+npm link
+
+cd C:\programm\demo_session
+ai-bootstrap list
+ai-bootstrap install developer
+```
+
+Run `npm unlink -g @pavel-kuchynski/ai-bootstrap` to remove the global link.
