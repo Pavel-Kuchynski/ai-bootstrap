@@ -1,5 +1,5 @@
 // PreToolUse checks of the SDLC pipeline. Each returns a list of { decision: 'deny' | 'ask', reason };
-// an empty list lets the tool call through. The text rules they enforce are in the sdlc skills and agents.
+// an empty list lets the tool call through. The text rules they enforce are in the sdlc skills.
 import fs from 'node:fs';
 import path from 'node:path';
 import { TASK_HANDOFF, briefArtifact, loadFacts, loadSkillScript, subagentStop, taskEvidenceProblems, verifierLaunchProblems } from './subagents.mjs';
@@ -13,7 +13,7 @@ const role = (agent) => (agent === 'sdlc-stage' ? MAIN : isSdlc(agent) ? agent :
 
 const CHANGE_DIR = new Set(['cd', 'chdir', 'pushd', 'set-location', 'sl']);
 
-// Subagents never change git state (sdlc agents, "Do not switch branches or change git state").
+// Specialists never change git state (artifacts.md, "Shared specialist rules").
 const GIT_STATE = new Set(['checkout', 'switch', 'reset', 'stash', 'commit', 'rebase', 'merge', 'push', 'pull', 'cherry-pick', 'revert', 'am']);
 const READ_ONLY_STASH = new Set(['list', 'show']);
 

@@ -5,6 +5,8 @@ description: Orchestrates a GitHub issue through development, review, shipping a
 
 # SDLC: orchestrator
 
+The main session follows the protocol below. `sdlc-stage` follows the [stage session instructions](stage.md).
+
 The main session coordinates stages 1–8 and 10. For those stages, delegate shell commands, file and artifact work and skill execution to `sdlc-stage`. Relay concise results and questions. Stage 9 is the sole exception. Run `sdlc-ship` directly in the main session, including preparation, approval, publication and recovery. Keep full artifacts and tool output out of handoffs.
 
 | # | Stage | Skill | Artifact | Stage is complete when |
