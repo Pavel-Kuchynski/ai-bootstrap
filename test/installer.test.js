@@ -19,31 +19,46 @@ beforeEach(() => {
 });
 afterEach(() => fs.rmSync(cwd, { recursive: true, force: true }));
 
+function assertSkillLauncher(body, entry, agent) {
+  assert.equal(body.trim(), `Read and follow \`${entry}\` in the installed assistant settings directory (\`.claude/\` or \`.github/\`).`, agent);
+}
+
 describe('install', () => {
   for (const [target, root, suffix, rules] of [
     ['claude', '.claude', '.md', 'rules/engineering.md'],
     ['copilot', '.github', '.agent.md', 'copilot-instructions.md'],
   ]) {
-    it(`installs the architect workflow and resolves every stage for ${target}`, () => {
+    it(`keeps each architect agent a launcher for its installed stage skill on ${target}`, () => {
       install({ cwd, profiles: ['architect'], targets: [target] });
       assert.match(read(`${root}/${rules}`), /## Engineering rules/);
       assert.ok(exists(`${root}/agents/code-reviewer${suffix}`));
 
       const entry = `${root}/skills/architect/SKILL.md`;
       const rows = [...read(entry).matchAll(/\| `(architect-[\w-]+)` \| \[(architect-[\w-]+)\]\(([^)]+)\)/g)];
-      assert.deepEqual(rows.map(([, , skill]) => skill), [
-        'architect-intake', 'architect-discovery', 'architect-clarify',
-        'architect-plan', 'architect-issues', 'architect-publish',
+      assert.deepEqual(rows.map(([, agent, skill]) => [agent, skill]), [
+        ['architect-analyst', 'architect-intake'],
+        ['architect-explorer', 'architect-discovery'],
+        ['architect-facilitator', 'architect-clarify'],
+        ['architect-planner', 'architect-plan'],
+        ['architect-drafter', 'architect-issues'],
+        ['architect-publisher', 'architect-publish'],
       ]);
-      assert.equal(new Set(rows.map(([, agent]) => agent)).size, rows.length);
       for (const [, agent, skill, link] of rows) {
         const definition = parseFrontmatter(read(`${root}/agents/${agent}${suffix}`));
         assert.equal(definition.data.name, agent);
-        const references = [...definition.body.matchAll(/`(skills\/[^\x60]+\/SKILL\.md)`/g)];
-        assert.deepEqual(references.map((match) => match[1]), [`skills/${skill}/SKILL.md`]);
+        const stage = `skills/${skill}/SKILL.md`;
+        assertSkillLauncher(definition.body, stage, agent);
         const installed = path.join(path.dirname(entry), link);
-        assert.equal(installed, path.join(root, references[0][1]));
-        assert.equal(parseFrontmatter(read(installed)).data.name, skill);
+        assert.equal(installed, path.join(root, stage));
+        const { data, body } = parseFrontmatter(read(installed));
+        assert.equal(data.name, skill);
+        if (skill === 'architect-plan') {
+          assert.match(body, /limit file edits to the plan/i);
+        } else if (skill === 'architect-publish') {
+          assert.match(body, /before any write[\s\S]*original user instructions/i);
+        } else {
+          assert.match(body, /read-only/i, skill);
+        }
       }
     });
   }
@@ -438,7 +453,7 @@ describe('sdlc agents and rules', () => {
         assert.equal(data.model, root === '.claude' ? model : undefined, agent);
         assert.equal(data.tools, root === '.claude' ? tools : undefined, agent);
         const entry = `skills/${skill}/${role}.md`;
-        assert.equal(body.trim(), `Read and follow \`${entry}\` in the installed assistant settings directory (\`.claude/\` or \`.github/\`).`, agent);
+        assertSkillLauncher(body, entry, agent);
         assert.ok(read(`${root}/skills/${skill}/SKILL.md`).includes(`](${role}.md)`), entry);
         const content = read(`${root}/${entry}`);
         assert.ok(content.includes(role === 'stage' ? '](artifacts.md)' : '](../sdlc/artifacts.md)'), entry);

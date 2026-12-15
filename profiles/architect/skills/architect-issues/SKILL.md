@@ -9,4 +9,4 @@ Use read-only operations throughout. Identify the tracker, repository or project
 
 Follow the issue template when available. Give each draft an actionable title, outcome, scope, implementation references, testable acceptance criteria and links accessible to its audience. Include a stable line in each body such as `Architect plan <plan-ref> / item <item-id>` using the planner's identifiers. Preserve the same pair on retries.
 
-Search for matching markers and equivalent issues. Return full drafts, destination evidence, candidate URLs, prerequisite IDs and the planner's ready and pending lists with reasons. If the tracker is unavailable, still return drafts and flag unverified checks.
+Search for matching markers and equivalent issues. Send the orchestrator full drafts, destination evidence, URLs of possible duplicates, prerequisite IDs and the planner's ready and pending lists with reasons. If the tracker is unavailable, still return drafts and flag unverified checks.

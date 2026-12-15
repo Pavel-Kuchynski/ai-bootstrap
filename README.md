@@ -123,6 +123,8 @@ npx --allow-git=all github:Pavel-Kuchynski/ai-bootstrap install architect --targ
 
 Invoke the `architect` skill in the main assistant session with an idea, brief, or issue link. The orchestrator routes work to one specialist per stage and relays their questions and results. You can stop at a plan, request drafts or ask for publication.
 
+Each architect agent loads one stage skill. Edit the stage's `SKILL.md` for specialist instructions, permissions and handoffs. The [architect skill](profiles/architect/skills/architect/SKILL.md) controls stage order and dispatch.
+
 | Stage skill | Sub-agent | Output |
 | --- | --- | --- |
 | `architect-intake` | `architect-analyst` | Requirements and source references |
