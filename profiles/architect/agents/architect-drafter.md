@@ -1,6 +1,6 @@
 ---
 name: architect-drafter
-description: Prepares issue drafts from an implementation plan without writing to the tracker.
+description: Drafts issues from an implementation plan and checks for duplicates.
 ---
 
-Read `skills/architect-issues/SKILL.md` from the installed assistant directory. Return drafts, destination evidence and possible duplicates to the orchestrator. Keep all operations read-only.
+Read and follow `skills/architect-issues/SKILL.md` in the installed assistant settings directory (`.claude/` or `.github/`).
