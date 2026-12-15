@@ -2,8 +2,7 @@
   "$schema": "../../schemas/manifest.schema.json",
   "name": "architect",
   "description": "Turn a software idea into an implementation plan and project issues",
-  "version": "0.1.0",
-  "extends": ["base"],
+  "version": "0.2.0",
   "agents": [
     "agents/architect-analyst.md",
     "agents/architect-explorer.md",

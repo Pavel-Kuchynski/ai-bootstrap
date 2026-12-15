@@ -10,7 +10,7 @@ You need Node.js 20+, npm and Git with read access to [Pavel-Kuchynski/ai-bootst
 npx --allow-git=all github:Pavel-Kuchynski/ai-bootstrap install developer
 ```
 
-`npx` runs the CLI directly from GitHub. The first install asks which AI tools you use, then installs `developer` and its parent profile `base`. npm 12 requires `--allow-git=all` to allow Git dependencies.
+`npx` runs the CLI directly from GitHub. The first install asks which AI tools you use, then installs the `developer` skills for the selected tools. npm 12 requires `--allow-git=all` to allow Git dependencies.
 
 Keep the `github:Pavel-Kuchynski/ai-bootstrap` argument in every `npx` command. Running `npx ai-bootstrap` can download an unrelated package from npm.
 
@@ -21,7 +21,7 @@ Keep the `github:Pavel-Kuchynski/ai-bootstrap` argument in every `npx` command. 
 npx --allow-git=all github:Pavel-Kuchynski/ai-bootstrap list
 
 # Preview a Claude Code installation without writing files
-npx --allow-git=all github:Pavel-Kuchynski/ai-bootstrap install base --target claude --dry-run
+npx --allow-git=all github:Pavel-Kuchynski/ai-bootstrap install developer --target claude --dry-run
 
 # Check installed profiles and local changes
 npx --allow-git=all github:Pavel-Kuchynski/ai-bootstrap status
@@ -32,6 +32,10 @@ npx --allow-git=all github:Pavel-Kuchynski/ai-bootstrap sync
 # Remove a profile or use --all to remove everything
 npx --allow-git=all github:Pavel-Kuchynski/ai-bootstrap uninstall developer
 ```
+
+### Upgrading from the retired `base` profile
+
+If `status` lists `base` explicitly, run `npx --allow-git=all github:Pavel-Kuchynski/ai-bootstrap uninstall base` first. This removes the retired profile and updates any remaining profiles. If you inherited it through another profile, run `sync`. Both paths remove the managed generic reviewer and engineering rules. Use `--dry-run` to preview changes.
 
 ## Choosing tools
 
@@ -112,6 +116,26 @@ The examples assume the repository root as the current folder. Both `AGENTS.md` 
 - **SDLC agents.** `sdlc-implementer` and `sdlc-reviewer` must run the script for the files they create, change or review and follow its output. They stop and report if the script is missing. The implementer records the `--names` output in the task's "Rules applied"; the verifier compares it with the script through the preflight fact sheet and never reads the rule texts.
 
 The glob is relative to the repository root: `**`, `*`, `?`, `{a,b}`. A glob without `/` is also matched against the file name in any folder, so `*.ts` works like `**/*.ts`. Node.js is required in the agent's environment.
+
+## The `developer` profile
+
+These nine skills run in the current session without delegation or an SDLC ticket. Both `developer` and `architect` install independently. Choose Claude Code or Copilot for their skills. The rules-only `agents-md` target receives no files from either profile.
+
+| Skill | Example request |
+|---|---|
+| [commit-message](profiles/developer/skills/commit-message/SKILL.md) | Write a commit message for the staged diff. |
+| [debug](profiles/developer/skills/debug/SKILL.md) | Find out why this test fails only in CI. |
+| [write-tests](profiles/developer/skills/write-tests/SKILL.md) | Add a regression test for expired sessions. |
+| [test-execution](profiles/developer/skills/test-execution/SKILL.md) | Run the affected suites and explain any failures. |
+| [review-docs](profiles/developer/skills/review-docs/SKILL.md) | Check the setup guide against the current CLI and report discrepancies. |
+| [python-workflow](profiles/developer/skills/python-workflow/SKILL.md) | Review the Python diff, then fix only the timeout handling. |
+| [javascript-frontend-engineering](profiles/developer/skills/javascript-frontend-engineering/SKILL.md) | Prevent a late API response from replacing the current view. |
+| [github-actions](profiles/developer/skills/github-actions/SKILL.md) | Diagnose the failing test job and check its path filters. |
+| [pull-request](profiles/developer/skills/pull-request/SKILL.md) | Draft a PR description from this branch. |
+
+Use `write-tests` for work previously handled by `test-writer`. Run [sync](#manage-profiles) to update an existing installation. It removes the old managed agent from Claude Code and Copilot. A locally edited copy triggers a conflict so you can preserve your changes.
+
+The `sdlc` profile inherits these skills and adds independent ticket review. The `miniature_guide` profile extends `sdlc` with Miniature AI Guide backend, frontend and delivery rules and the [guide-wiki](profiles/miniature_guide/skills/guide-wiki/SKILL.md) skill.
 
 ## The `architect` profile
 
@@ -272,13 +296,9 @@ test/
 {
   "$schema": "../../schemas/manifest.schema.json",
   "name": "developer",
-  "description": "Node.js/TypeScript backend",
-  "version": "0.1.0",
-  "extends": ["base"],
-  "agents": ["agents/test-writer.md"],
-  "skills": [],
-  "rules": ["rules/typescript.md"],
-  "hooks": [{ "event": "PreToolUse", "matcher": "Bash|Edit|Write", "script": "hooks/guard.mjs" }]
+  "description": "Everyday development skills",
+  "version": "0.2.0",
+  "skills": ["skills/write-tests", "skills/test-execution"]
 }
 ```
 
