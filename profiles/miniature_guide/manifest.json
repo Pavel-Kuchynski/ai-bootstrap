@@ -1,9 +1,10 @@
 {
   "$schema": "../../schemas/manifest.schema.json",
   "name": "miniature_guide",
-  "description": "Project rules for the miniature-ai-guide backend (AWS Lambda, Python), on top of the sdlc profile",
-  "version": "0.1.0",
+  "description": "Miniature AI Guide project rules and wiki skill on top of the sdlc profile",
+  "version": "0.2.0",
   "extends": ["sdlc"],
+  "skills": ["skills/guide-wiki"],
   "rules": [
     "rules/aws.md",
     "rules/code-review.md",
@@ -11,6 +12,9 @@
     "rules/logging.md",
     "rules/naming.md",
     "rules/repository-conventions.md",
-    "rules/sqs-lambda.md"
+    "rules/sqs-lambda.md",
+    "rules/guide-module-docs.md",
+    "rules/guide-frontend.md",
+    "rules/guide-delivery.md"
   ]
 }

@@ -1,6 +1,6 @@
 ---
 name: write-tests
-description: Write tests for a change or a regression test for a bug, following the project's existing test setup. Use when code was changed without tests, or when the user asks to cover something with tests.
+description: Write unit, integration and regression tests for changed behavior using the project's existing framework, including Node.js, TypeScript and Python.
 ---
 
 # Write tests
@@ -11,5 +11,7 @@ description: Write tests for a change or a regression test for a bug, following 
    - invalid input and error paths;
    - edge cases: empty collections, boundaries, `null`/missing values, time zones, concurrency where relevant.
 3. For a bug: write the test first, run it and confirm it fails for the reported reason. Only then apply or verify the fix.
-4. Mock only I/O boundaries (network, clock, filesystem, randomness). Do not mock the code under test.
-5. Run the new tests and the suite of the touched module. Report the real result, including failures and tests you could not run.
+4. For unit tests, mock only external boundaries (network, clock, filesystem, randomness). Keep the code under test real. For integration tests, exercise the requested boundary with the project's isolated fixtures and clean up resources afterward.
+5. Run the new tests and the affected suite using [test-execution](../test-execution/SKILL.md). Report failures and tests you could not run.
+
+For Node.js and TypeScript, follow the existing module loader, test scripts and async setup. Await asynchronous assertions and restore timers and mocks after each test. For Python, see [examples of deterministic tests and dependency failures](references/python.md).

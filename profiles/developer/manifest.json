@@ -1,14 +1,17 @@
 {
   "$schema": "../../schemas/manifest.schema.json",
   "name": "developer",
-  "description": "Everyday developer workflow: commits, tests, debugging, pull requests",
-  "version": "0.1.0",
-  "extends": ["base"],
-  "agents": ["agents/test-writer.md"],
+  "description": "Everyday development skills for code, tests, documentation, CI and pull requests",
+  "version": "0.2.0",
   "skills": [
     "skills/commit-message",
     "skills/write-tests",
     "skills/debug",
-    "skills/pull-request"
+    "skills/pull-request",
+    "skills/test-execution",
+    "skills/review-docs",
+    "skills/python-workflow",
+    "skills/javascript-frontend-engineering",
+    "skills/github-actions"
   ]
 }

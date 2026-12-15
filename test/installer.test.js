@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { parseFrontmatter } from '../src/frontmatter.js';
-import { listProfiles } from '../src/catalog.js';
+import { listProfiles, loadManifest, walk } from '../src/catalog.js';
 import { ConflictError, LOCK_FILE, drift, install, plan, readLock, sync, uninstall } from '../src/installer.js';
 import { globToRegExp } from '../profiles/sdlc/agents/scripts/rules.mjs';
 import { TARGET_NAMES } from '../src/targets.js';
@@ -24,17 +24,97 @@ function assertSkillLauncher(body, entry, agent) {
 }
 
 describe('install', () => {
-  for (const [target, root, suffix, rules] of [
-    ['claude', '.claude', '.md', 'rules/engineering.md'],
-    ['copilot', '.github', '.agent.md', 'copilot-instructions.md'],
+  const developerSkills = [
+    'commit-message', 'debug', 'github-actions', 'javascript-frontend-engineering',
+    'pull-request', 'python-workflow', 'review-docs', 'test-execution', 'write-tests',
+  ];
+
+  it('registers every developer skill directory and ships no developer agents or loose copies', () => {
+    const manifest = loadManifest('developer');
+    assert.deepEqual(manifest.agents, []);
+    assert.deepEqual(manifest.skills.slice().sort(), developerSkills.map((name) => `skills/${name}`));
+    assert.deepEqual(fs.readdirSync(path.join(manifest.dir, 'skills')).sort(), developerSkills);
+    assert.ok(!walk(manifest.dir).some((file) => file.startsWith('agents/')));
+  });
+
+  it('keeps developer and architect independent and rejects fresh base installs', () => {
+    assert.ok(!listProfiles().includes('base'));
+    assert.throws(() => install({ cwd, profiles: ['base'], targets: ['claude'] }), /unknown profile "base"/);
+    const { manifests, outputs } = plan({ profiles: ['developer', 'architect'], targets: ['agents-md'] });
+    assert.deepEqual(manifests.map((m) => m.name), ['developer', 'architect']);
+    assert.deepEqual(outputs, []);
+  });
+
+  it('adds wiki guidance only for miniature_guide and retains the inherited skills on uninstall', () => {
+    install({ cwd, profiles: ['sdlc'], targets: ['claude', 'copilot'] });
+    const wiki = ['.claude', '.github'].map((root) => `${root}/skills/guide-wiki/SKILL.md`);
+    assert.ok(!wiki.some(exists));
+    install({ cwd, profiles: ['miniature_guide'] });
+    assert.ok(wiki.every(exists));
+    assert.deepEqual(sync({ cwd }).changes, []);
+    uninstall({ cwd, profiles: ['miniature_guide'] });
+    assert.ok(!wiki.some(exists));
+    for (const root of ['.claude', '.github']) {
+      for (const skill of [...developerSkills, 'sdlc']) assert.ok(exists(`${root}/skills/${skill}/SKILL.md`));
+    }
+  });
+
+  it('upgrades a managed test-writer on both targets and protects local changes', () => {
+    const profilesDir = path.join(cwd, 'legacy');
+    const legacy = path.join(profilesDir, 'developer');
+    fs.mkdirSync(path.join(legacy, 'agents'), { recursive: true });
+    fs.writeFileSync(path.join(legacy, 'manifest.json'), JSON.stringify({
+      name: 'developer', description: 'Previous developer', agents: ['agents/test-writer.md'],
+    }));
+    fs.writeFileSync(path.join(legacy, 'agents/test-writer.md'), '---\nname: test-writer\ndescription: Writes tests\n---\nWrite tests.');
+    install({ cwd, profilesDir, profiles: ['developer'], targets: ['claude', 'copilot'] });
+    const old = ['.claude/agents/test-writer.md', '.github/agents/test-writer.agent.md'];
+    const userFile = '.github/agents/custom.agent.md';
+    fs.writeFileSync(path.join(cwd, userFile), 'mine');
+    for (const file of old) {
+      const original = read(file);
+      fs.appendFileSync(path.join(cwd, file), 'local');
+      assert.throws(() => sync({ cwd }), ConflictError);
+      assert.equal(read(file), original + 'local');
+      assert.ok(old.every(exists));
+      fs.writeFileSync(path.join(cwd, file), original);
+    }
+    sync({ cwd });
+    assert.ok(!old.some(exists));
+    for (const root of ['.claude', '.github']) assert.ok(exists(`${root}/skills/write-tests/SKILL.md`));
+    assert.deepEqual(sync({ cwd }).changes, []);
+    uninstall({ cwd, profiles: ['developer'] });
+    assert.equal(read(userFile), 'mine');
+  });
+
+  for (const [target, root, suffix] of [
+    ['claude', '.claude', '.md'],
+    ['copilot', '.github', '.agent.md'],
   ]) {
+    it(`installs only self-contained developer skills for ${target}`, () => {
+      install({ cwd, profiles: ['developer'], targets: [target] });
+      assert.deepEqual(fs.readdirSync(path.join(cwd, root)), ['skills']);
+      assert.deepEqual(fs.readdirSync(path.join(cwd, root, 'skills')).sort(), developerSkills);
+      for (const name of developerSkills) {
+        const dir = `${root}/skills/${name}`;
+        assert.equal(parseFrontmatter(read(`${dir}/SKILL.md`)).data.name, name);
+        for (const file of walk(path.join(cwd, dir))) {
+          const content = read(`${dir}/${file}`);
+          assert.doesNotMatch(content, /test-writer|python-developer|python-code-reviewer|docs-reviewer-fixer|javascript-developer|\bdevops\b|aws-architect|subagent_type|miniature-ai-guide|schema-parsing|[A-Z]:\\/i, name);
+          for (const [, link] of content.matchAll(/\]\(([^)#]+\.md)(?:#[^)]+)?\)/g)) {
+            assert.ok(exists(path.join(dir, path.dirname(file), link)), `${name} missing ${link}`);
+          }
+        }
+      }
+    });
+
     it(`keeps each architect agent a launcher for its installed stage skill on ${target}`, () => {
       install({ cwd, profiles: ['architect'], targets: [target] });
-      assert.match(read(`${root}/${rules}`), /## Engineering rules/);
-      assert.ok(exists(`${root}/agents/code-reviewer${suffix}`));
+      assert.deepEqual(fs.readdirSync(path.join(cwd, root)).sort(), ['agents', 'skills']);
 
       const entry = `${root}/skills/architect/SKILL.md`;
       const rows = [...read(entry).matchAll(/\| `(architect-[\w-]+)` \| \[(architect-[\w-]+)\]\(([^)]+)\)/g)];
+      assert.deepEqual(fs.readdirSync(path.join(cwd, root, 'agents')).sort(), rows.map(([, agent]) => agent + suffix).sort());
       assert.deepEqual(rows.map(([, agent, skill]) => [agent, skill]), [
         ['architect-analyst', 'architect-intake'],
         ['architect-explorer', 'architect-discovery'],
@@ -66,20 +146,23 @@ describe('install', () => {
   it('writes every target and a lock file', () => {
     install({ cwd, profiles: ['sdlc'], targets: TARGET_NAMES });
 
-    assert.ok(exists('.claude/agents/code-reviewer.md'));
-    assert.ok(exists('.claude/agents/test-writer.md'));
+    assert.ok(!exists('.claude/agents/code-reviewer.md'));
+    assert.ok(!exists('.claude/agents/test-writer.md'));
+    assert.ok(exists('.claude/skills/python-workflow/SKILL.md'));
     assert.ok(exists('.claude/skills/commit-message/SKILL.md'));
     assert.match(read('.claude/rules/typescript.md'), /^---\npaths: \["\*\*\/\*\.ts","\*\*\/\*\.mts"\]\n---/);
-    assert.doesNotMatch(read('.claude/rules/engineering.md'), /^---/);
+    assert.ok(!exists('.claude/rules/engineering.md'));
 
-    assert.match(read('.github/agents/test-writer.agent.md'), /^---\nname: "test-writer"\ndescription: /);
-    assert.doesNotMatch(read('.github/agents/test-writer.agent.md'), /tools:/);
+    assert.match(read('.github/agents/sdlc-reviewer.agent.md'), /^---\nname: "sdlc-reviewer"\ndescription: /);
+    assert.doesNotMatch(read('.github/agents/sdlc-reviewer.agent.md'), /tools:/);
+    assert.ok(!exists('.github/agents/test-writer.agent.md'));
     assert.match(read('.github/instructions/typescript.instructions.md'), /applyTo: "\*\*\/\*\.ts,\*\*\/\*\.mts"/);
-    assert.match(read('.github/copilot-instructions.md'), /## Engineering rules/);
+    assert.ok(!exists('.github/copilot-instructions.md'));
     assert.ok(exists('.github/skills/commit-message/SKILL.md'));
 
     const agentsMd = read('AGENTS.md');
-    assert.match(agentsMd, /## Engineering rules[\s\S]*## File-specific rules[\s\S]*node "\$\(git rev-parse --show-cdup\)\.ai-bootstrap\/rules\.mjs"/);
+    assert.match(agentsMd, /## File-specific rules[\s\S]*node "\$\(git rev-parse --show-cdup\)\.ai-bootstrap\/rules\.mjs"/);
+    assert.doesNotMatch(agentsMd, /## Engineering rules/);
     assert.doesNotMatch(agentsMd, /## TypeScript/, 'scoped rules are fetched by the script, not inlined');
     assert.ok(exists('.ai-bootstrap/rules.mjs'));
     assert.deepEqual(JSON.parse(read('.ai-bootstrap/rules.json')).map((r) => r.name).sort(), ['css', 'frontend-dom', 'javascript', 'javascript-async-ui', 'python', 'python-aws', 'python-code-review', 'python-lambda-errors', 'python-lambda-sqs', 'python-lambda-testing', 'python-logging', 'python-naming', 'python-testing', 'typescript']);
@@ -87,14 +170,14 @@ describe('install', () => {
     const lock = readLock(cwd);
     assert.deepEqual(lock.profiles, ['sdlc']);
     assert.deepEqual(lock.targets, TARGET_NAMES);
-    assert.deepEqual(lock.blocks, ['.github/copilot-instructions.md', 'AGENTS.md']);
+    assert.deepEqual(lock.blocks, ['AGENTS.md']);
     assert.deepEqual(lock.hooks, ['.claude/settings.json']);
     assert.deepEqual(lock.settings, { '.claude/settings.json': { subagentPromptCacheTtl: '5m' } });
   });
 
   it('requires targets on the first install and reuses them later', () => {
-    assert.throws(() => install({ cwd, profiles: ['base'] }), /--target/);
-    install({ cwd, profiles: ['base'], targets: ['copilot'] });
+    assert.throws(() => install({ cwd, profiles: ['architect'] }), /--target/);
+    install({ cwd, profiles: ['architect'], targets: ['copilot'] });
     install({ cwd, profiles: ['developer'] });
     assert.deepEqual(readLock(cwd).targets, ['copilot']);
     assert.ok(!exists('.claude'));
@@ -102,47 +185,75 @@ describe('install', () => {
   });
 
   it('asks for --target when there is no terminal to prompt in', () => {
-    const cli = spawnSync(process.execPath, [path.resolve('bin/ai-bootstrap.js'), 'install', 'base', '-C', cwd], { input: '', encoding: 'utf8' });
+    const cli = spawnSync(process.execPath, [path.resolve('bin/ai-bootstrap.js'), 'install', 'developer', '-C', cwd], { input: '', encoding: 'utf8' });
     assert.equal(cli.status, 1);
     assert.match(cli.stderr, /--target claude/);
     assert.deepEqual(fs.readdirSync(cwd), []);
   });
 
   it('respects --target and is idempotent', () => {
-    install({ cwd, profiles: ['base'], targets: ['claude'] });
+    install({ cwd, profiles: ['developer'], targets: ['claude'] });
     assert.ok(!exists('AGENTS.md'));
     assert.ok(!exists('.github'));
     assert.equal(sync({ cwd }).changes.length, 0);
   });
 
-  it('keeps user content around the managed block', () => {
-    fs.writeFileSync(path.join(cwd, 'AGENTS.md'), '# My project\n\nOwn notes.\n');
-    install({ cwd, profiles: ['base'], targets: ['agents-md'] });
-    assert.match(read('AGENTS.md'), /^# My project\n\nOwn notes\.\n\n<!-- ai-bootstrap:begin -->/);
+  for (const explicit of [false, true]) {
+    it(`removes ${explicit ? 'explicit' : 'inherited'} legacy base files and preserves user content`, () => {
+      const profilesDir = path.join(cwd, 'legacy');
+      const base = path.join(profilesDir, 'base');
+      fs.mkdirSync(base, { recursive: true });
+      fs.writeFileSync(path.join(base, 'manifest.json'), JSON.stringify({
+        name: 'base', description: 'Legacy', agents: ['code-reviewer.md'], rules: ['engineering.md'],
+      }));
+      fs.writeFileSync(path.join(base, 'code-reviewer.md'), '---\ndescription: Review code\n---\nReview.');
+      fs.writeFileSync(path.join(base, 'engineering.md'), '## Engineering rules\n');
+      fs.mkdirSync(path.join(profilesDir, 'developer'));
+      fs.writeFileSync(path.join(profilesDir, 'developer/manifest.json'), JSON.stringify({
+        name: 'developer', description: 'Legacy developer', extends: ['base'],
+      }));
+      const notes = '# My project\n\nOwn notes.\n';
+      fs.writeFileSync(path.join(cwd, 'AGENTS.md'), notes);
+      const profiles = explicit ? ['base', 'developer'] : ['developer'];
+      install({ cwd, profilesDir, profiles, targets: TARGET_NAMES });
+      assert.match(read('AGENTS.md'), /^# My project\n\nOwn notes\.\n\n<!-- ai-bootstrap:begin -->/);
+      assert.match(read('.github/copilot-instructions.md'), /## Engineering rules/);
+      assert.equal(read('.claude/rules/engineering.md'), '## Engineering rules\n');
+      const retired = Object.keys(readLock(cwd).files);
+      assert.equal(retired.length, 3);
 
-    uninstall({ cwd, profiles: ['base'] });
-    assert.equal(read('AGENTS.md'), '# My project\n\nOwn notes.\n');
-  });
+      if (explicit) uninstall({ cwd, profiles: ['base'] });
+      else sync({ cwd });
+      assert.ok(!retired.some(exists));
+      assert.equal(read('AGENTS.md'), notes);
+      assert.ok(!exists('.github/copilot-instructions.md'));
+      assert.deepEqual(readLock(cwd).profiles, ['developer']);
+      assert.ok(exists('.claude/skills/write-tests/SKILL.md'));
+      assert.deepEqual(sync({ cwd }).changes, []);
+    });
+  }
 
   it('refuses to overwrite unmanaged or modified files without --force', () => {
     fs.mkdirSync(path.join(cwd, '.claude/agents'), { recursive: true });
-    fs.writeFileSync(path.join(cwd, '.claude/agents/code-reviewer.md'), 'mine');
-    assert.throws(() => install({ cwd, profiles: ['base'], targets: ['claude'] }), ConflictError);
+    fs.writeFileSync(path.join(cwd, '.claude/agents/architect-analyst.md'), 'mine');
+    assert.throws(() => install({ cwd, profiles: ['architect'], targets: ['claude'] }), ConflictError);
     assert.ok(!exists(LOCK_FILE), 'nothing is written when there are conflicts');
 
-    install({ cwd, profiles: ['base'], targets: ['claude'], force: true });
-    fs.appendFileSync(path.join(cwd, '.claude/rules/engineering.md'), 'edit');
-    assert.deepEqual(drift(cwd), [{ path: '.claude/rules/engineering.md', state: 'modified' }]);
-    assert.throws(() => uninstall({ cwd, profiles: ['base'] }), ConflictError);
+    install({ cwd, profiles: ['architect'], targets: ['claude'], force: true });
+    const skill = '.claude/skills/architect/SKILL.md';
+    fs.appendFileSync(path.join(cwd, skill), 'edit');
+    assert.deepEqual(drift(cwd), [{ path: skill, state: 'modified' }]);
+    assert.throws(() => uninstall({ cwd, profiles: ['architect'] }), ConflictError);
   });
 
   it('uninstall removes only what the profile brought and cleans empty dirs', () => {
-    install({ cwd, profiles: ['base'], targets: TARGET_NAMES });
+    install({ cwd, profiles: ['architect'], targets: TARGET_NAMES });
     install({ cwd, profiles: ['developer'] });
+    assert.ok(exists('.claude/skills/write-tests/SKILL.md'));
     uninstall({ cwd, profiles: ['developer'] });
 
-    assert.ok(!exists('.claude/agents/test-writer.md'));
-    assert.ok(exists('.claude/agents/code-reviewer.md'), 'base is still installed');
+    assert.ok(!exists('.claude/skills/write-tests/SKILL.md'));
+    assert.ok(exists('.claude/agents/architect-analyst.md'), 'architect is still installed');
 
     uninstall({ cwd, profiles: [], all: true });
     assert.deepEqual(fs.readdirSync(cwd), []);
@@ -204,7 +315,7 @@ describe('rules hook', () => {
   });
 
   it('is not installed when there are no file-specific rules', () => {
-    install({ cwd, profiles: ['base'], targets: TARGET_NAMES });
+    install({ cwd, profiles: ['developer'], targets: TARGET_NAMES });
     assert.ok(!exists('.claude/settings.json'));
     assert.ok(!exists('.ai-bootstrap'));
   });

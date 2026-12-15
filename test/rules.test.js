@@ -480,7 +480,7 @@ describe('bundled frontend rules', () => {
 });
 
 describe('bundled miniature_guide rules', () => {
-  const PROJECT_RULES = ['aws', 'code-review', 'error-handling', 'logging', 'naming', 'repository-conventions', 'sqs-lambda'];
+  const BACKEND_RULES = ['aws', 'code-review', 'error-handling', 'logging', 'naming', 'repository-conventions', 'sqs-lambda'];
   let rules;
 
   beforeEach(() => {
@@ -494,14 +494,26 @@ describe('bundled miniature_guide rules', () => {
   });
 
   for (const file of ['backend/paint/handler.py', 'miniature-ai-guide/backend/paint/handler.py']) {
-    it(`${file} gets every project rule and the sdlc Python rules`, () => {
+    it(`${file} gets backend documentation, project and sdlc Python rules`, () => {
       const matched = names(matchRules([file], rules, SCRIPT_ROOT));
-      for (const name of [...PROJECT_RULES, 'python']) assert.ok(matched.includes(name), `${name} should match ${file}`);
+      for (const name of [...BACKEND_RULES, 'guide-module-docs', 'python']) assert.ok(matched.includes(name), `${name} should match ${file}`);
     });
   }
 
-  it('project rules do not apply outside backend', () => {
-    const matched = names(matchRules(['frontend/src/a.py'], rules, SCRIPT_ROOT));
-    for (const name of PROJECT_RULES) assert.ok(!matched.includes(name), `${name} should not match`);
+  it('scopes frontend, module documentation and delivery rules to their project paths', () => {
+    for (const [file, expected] of [
+      ['frontend/src/api.js', ['guide-frontend']],
+      ['app/frontend/src/views/login.js', ['guide-frontend']],
+      ['frontend/src/a.py', []],
+      ['backend/paint/README.md', ['guide-module-docs']],
+      ['backend/paint/requirements.txt', ['guide-delivery']],
+      ['infra/constructs/python_lambda.py', ['guide-delivery']],
+      ['.github/workflows/deploy.yml', ['guide-delivery']],
+      ['docs/example.yaml', []],
+    ]) {
+      const matched = names(matchRules([file], rules, SCRIPT_ROOT));
+      assert.deepEqual(matched.filter((name) => name.startsWith('guide-')), expected, file);
+      if (!file.startsWith('backend/')) assert.ok(!matched.some((name) => BACKEND_RULES.includes(name)), file);
+    }
   });
 });
