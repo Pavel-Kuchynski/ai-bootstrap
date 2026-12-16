@@ -46,15 +46,16 @@ describe('install', () => {
   });
 
   it('adds wiki guidance only for miniature_guide and retains the inherited skills on uninstall', () => {
-    install({ cwd, profiles: ['sdlc'], targets: ['claude', 'copilot'] });
-    const wiki = ['.claude', '.github'].map((root) => `${root}/skills/guide-wiki/SKILL.md`);
+    install({ cwd, profiles: ['sdlc'], targets: ['claude', 'copilot', 'codex'] });
+    const roots = ['.claude', '.github', '.agents'];
+    const wiki = roots.map((root) => `${root}/skills/guide-wiki/SKILL.md`);
     assert.ok(!wiki.some(exists));
     install({ cwd, profiles: ['miniature_guide'] });
     assert.ok(wiki.every(exists));
     assert.deepEqual(sync({ cwd }).changes, []);
     uninstall({ cwd, profiles: ['miniature_guide'] });
     assert.ok(!wiki.some(exists));
-    for (const root of ['.claude', '.github']) {
+    for (const root of roots) {
       for (const skill of [...developerSkills, 'sdlc']) assert.ok(exists(`${root}/skills/${skill}/SKILL.md`));
     }
   });
@@ -87,9 +88,10 @@ describe('install', () => {
     assert.equal(read(userFile), 'mine');
   });
 
-  for (const [target, root, suffix] of [
-    ['claude', '.claude', '.md'],
-    ['copilot', '.github', '.agent.md'],
+  for (const [target, root] of [
+    ['claude', '.claude'],
+    ['copilot', '.github'],
+    ['codex', '.agents'],
   ]) {
     it(`installs only self-contained developer skills for ${target}`, () => {
       install({ cwd, profiles: ['developer'], targets: [target] });
@@ -107,7 +109,12 @@ describe('install', () => {
         }
       }
     });
+  }
 
+  for (const [target, root, suffix] of [
+    ['claude', '.claude', '.md'],
+    ['copilot', '.github', '.agent.md'],
+  ]) {
     it(`keeps each architect agent a launcher for its installed stage skill on ${target}`, () => {
       install({ cwd, profiles: ['architect'], targets: [target] });
       assert.deepEqual(fs.readdirSync(path.join(cwd, root)).sort(), ['agents', 'skills']);
@@ -142,6 +149,69 @@ describe('install', () => {
       }
     });
   }
+
+  it('installs Codex project agents that point to their own skills and omit Claude settings', () => {
+    const profiles = ['architect', 'sdlc'];
+    const cli = spawnSync(process.execPath, [path.resolve('bin/ai-bootstrap.js'), 'install', ...profiles, '--target', 'codex'], { cwd, encoding: 'utf8' });
+    assert.equal(cli.status, 0, cli.stderr);
+    assert.deepEqual(readLock(cwd).targets, ['codex']);
+    assert.deepEqual(fs.readdirSync(path.join(cwd, '.codex')), ['agents']);
+    assert.ok(!exists('.github') && !exists('.claude') && !exists('.ai-bootstrap/hooks'));
+    for (const profile of profiles) {
+      const manifest = loadManifest(profile);
+      for (const rel of manifest.agents) {
+        const { data, body } = parseFrontmatter(fs.readFileSync(path.join(manifest.dir, rel), 'utf8'));
+        const entry = '.agents/' + body.match(/`(skills\/[^`]+)`/)[1];
+        assert.ok(exists(entry), entry);
+        assert.equal(read(`.codex/agents/${data.name}.toml`), [
+          `name = "${data.name}"`,
+          `description = ${JSON.stringify(data.description)}`,
+          `developer_instructions = "Read and follow \`${entry}\`."`,
+          '',
+        ].join('\n'));
+      }
+    }
+    assert.match(read('AGENTS.md'), /## File-specific rules/);
+    assert.equal(sync({ cwd }).changes.length, 0);
+    const agent = '.codex/agents/sdlc-stage.toml';
+    fs.appendFileSync(path.join(cwd, agent), '# local changes\n');
+    assert.deepEqual(drift(cwd), [{ path: agent, state: 'modified' }]);
+    assert.throws(() => sync({ cwd }), ConflictError);
+  });
+
+  it('escapes quotes, backslashes and newlines in standalone Codex agent instructions', () => {
+    const dir = path.join(cwd, 'sample');
+    fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({
+      name: 'sample', description: 'Sample', agents: ['helper.md'],
+    }));
+    fs.writeFileSync(path.join(dir, 'helper.md'), '---\ndescription: Check "paths"\n---\nRead C:\\docs.\nReport "issues".\n');
+    install({ cwd, profilesDir: cwd, profiles: ['sample'], targets: ['codex'] });
+    assert.equal(read('.codex/agents/helper.toml'), String.raw`name = "helper"
+description = "Check \"paths\""
+developer_instructions = "Read C:\\docs.\nReport \"issues\"."
+`);
+  });
+
+  it('shares rules between codex and agents-md and leaves unrelated files on removal', () => {
+    const notes = '# Local instructions\n';
+    fs.writeFileSync(path.join(cwd, 'AGENTS.md'), notes);
+    fs.mkdirSync(path.join(cwd, '.codex'));
+    fs.writeFileSync(path.join(cwd, '.codex/config.toml'), '# local\n');
+    const profiles = ['sdlc'];
+    install({ cwd, profiles, targets: ['agents-md'] });
+    const rules = read('AGENTS.md');
+    for (const targets of [['codex', 'agents-md'], ['codex'], ['agents-md']]) {
+      install({ cwd, profiles, targets });
+      assert.equal(read('AGENTS.md'), rules);
+      assert.equal(exists('.agents/skills/sdlc/status.mjs'), targets.includes('codex'));
+      assert.equal(exists('.codex/agents/sdlc-stage.toml'), targets.includes('codex'));
+      assert.ok(exists('.ai-bootstrap/rules.mjs') && exists('.ai-bootstrap/rules.json'));
+    }
+    uninstall({ cwd, profiles });
+    assert.equal(read('AGENTS.md'), notes);
+    assert.equal(read('.codex/config.toml'), '# local\n');
+  });
 
   it('writes every target and a lock file', () => {
     install({ cwd, profiles: ['sdlc'], targets: TARGET_NAMES });
@@ -220,7 +290,7 @@ describe('install', () => {
       assert.match(read('.github/copilot-instructions.md'), /## Engineering rules/);
       assert.equal(read('.claude/rules/engineering.md'), '## Engineering rules\n');
       const retired = Object.keys(readLock(cwd).files);
-      assert.equal(retired.length, 3);
+      assert.equal(retired.length, 4);
 
       if (explicit) uninstall({ cwd, profiles: ['base'] });
       else sync({ cwd });
@@ -648,10 +718,10 @@ describe('sdlc agents and rules', () => {
   });
 
   it('installs stage 9 in the main session with its read-only recovery check', () => {
-    install({ cwd, profiles: ['sdlc'], targets: ['claude', 'copilot'] });
+    install({ cwd, profiles: ['sdlc'], targets: ['claude', 'copilot', 'codex'] });
     const tmp = path.join(cwd, '.sdlc/42/tmp');
     fs.mkdirSync(tmp, { recursive: true });
-    for (const root of ['.claude', '.github']) {
+    for (const root of ['.claude', '.github', '.agents']) {
       assert.match(read(`${root}/skills/sdlc/SKILL.md`), /Run `sdlc-ship` directly in the main session/);
       const ship = read(`${root}/skills/sdlc-ship/SKILL.md`);
       assert.match(ship, /verify the original developer reply/i);

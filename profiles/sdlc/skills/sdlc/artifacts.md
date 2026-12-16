@@ -22,7 +22,7 @@ All artifacts of a ticket live in `.sdlc/<TICKET>/`, where `<TICKET>` is the Git
 
 ## Shared specialist rules
 
-These rules apply to `sdlc-explorer`, `sdlc-implementer`, `sdlc-verifier` and `sdlc-reviewer`. Use `.claude/` or `.github/` for `<settings>`, matching the installed skill.
+These rules apply to `sdlc-explorer`, `sdlc-implementer`, `sdlc-verifier` and `sdlc-reviewer`. For `<settings>`, use the directory containing the installed `skills/` folder (`.agents` for Codex, `.claude` for Claude Code or `.github` for Copilot).
 
 - Do not switch branches or change git state. This includes checkout, switch, reset, stash and commit. If the working copy is on the wrong branch, stop and report it.
 - Write only the artifacts assigned to your role in [the ownership table](#who-works-with-which-artifacts). Only the implementer changes project code. For implementation, preflight and review, follow the plan's "Working constraints" as part of your brief.
