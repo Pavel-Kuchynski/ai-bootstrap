@@ -45,21 +45,34 @@ On the first installation the CLI asks which AI tools are used in the repository
 Which AI tools do you use in this repository?
   1) Claude Code / CodeMie Code (.claude/)
   2) GitHub Copilot (.github/)
-  3) Other agents that read AGENTS.md: Codex, Cursor, ... (AGENTS.md)
+  3) AGENTS.md only (rules for Cursor and other agents)
+  4) OpenAI Codex (.agents/skills/, .codex/agents/, AGENTS.md)
 Enter numbers separated by commas (e.g. 1 or 1,3):
 ```
 
 The choice is saved in `.ai-bootstrap.lock.json`, and the following `install` and `sync` commands use it. You can change the choice with `--target`, for example `install developer -t claude,copilot`: files for tools that were removed from the list will be deleted. Without a terminal (CI, scripts) `--target` is required.
 
+### Using Codex
+
+Run this in the repository where you want to use the skills.
+
+```bash
+npx --allow-git=all github:Pavel-Kuchynski/ai-bootstrap install developer --target codex
+```
+
+Start a new Codex session in that repository and try `$debug` with a failing test. The `architect` and `sdlc` profiles also install [custom subagents](https://developers.openai.com/codex/subagents/). Their TOML files point to the corresponding [project skills](https://developers.openai.com/codex/skills/). Codex uses its own model and tool settings. The installer leaves `.codex/config.toml` untouched.
+
+If you previously selected `agents-md` for Codex, rerun `install` with your existing profile and `--target codex`. Include every other target you want to keep, for example `--target claude,codex`. Both `codex` and `agents-md` use the same managed block in `AGENTS.md` when a profile provides rules.
+
 ## Where things are installed
 
-| What | `claude` (Claude Code, CodeMie Code) | `copilot` (GitHub Copilot) | `agents-md` (CodeMie, Codex, Cursor, etc.) |
-|---|---|---|---|
-| Agents | `.claude/agents/<name>.md` | `.github/agents/<name>.agent.md` | — |
-| Skills | `.claude/skills/<name>/` | `.github/skills/<name>/` | — |
-| Rules without `paths` | `.claude/rules/<name>.md` | block in `.github/copilot-instructions.md` | block in `AGENTS.md` |
-| Rules with `paths` | `.claude/rules/<name>.md` with `paths:` + hook in `.claude/settings.json` | `.github/instructions/<name>.instructions.md` with `applyTo:` + `.ai-bootstrap/rules.mjs` | `.ai-bootstrap/rules.mjs` + instruction in `AGENTS.md` |
-| Profile `hooks` | `.ai-bootstrap/hooks/` + hooks in `.claude/settings.json` | — | — |
+| What | `claude` (Claude Code, CodeMie Code) | `copilot` (GitHub Copilot) | `agents-md` (rules only) | `codex` (OpenAI Codex) |
+|---|---|---|---|---|
+| Agents | `.claude/agents/<name>.md` | `.github/agents/<name>.agent.md` | — | `.codex/agents/<name>.toml` |
+| Skills | `.claude/skills/<name>/` | `.github/skills/<name>/` | — | `.agents/skills/<name>/` |
+| Rules without `paths` | `.claude/rules/<name>.md` | block in `.github/copilot-instructions.md` | block in `AGENTS.md` | block in `AGENTS.md` |
+| Rules with `paths` | `.claude/rules/<name>.md` with `paths:` + hook in `.claude/settings.json` | `.github/instructions/<name>.instructions.md` with `applyTo:` + `.ai-bootstrap/rules.mjs` | `.ai-bootstrap/rules.mjs` + instruction in `AGENTS.md` | `.ai-bootstrap/rules.mjs` + instruction in `AGENTS.md` |
+| Profile `hooks` | `.ai-bootstrap/hooks/` + hooks in `.claude/settings.json` | — | — | — |
 
 Target paths are defined in `src/targets.js`. A new target is added there too.
 
@@ -119,7 +132,7 @@ The glob is relative to the repository root: `**`, `*`, `?`, `{a,b}`. A glob wit
 
 ## The `developer` profile
 
-These nine skills run in the current session without delegation or an SDLC ticket. Both `developer` and `architect` install independently. Choose Claude Code or Copilot for their skills. The rules-only `agents-md` target receives no files from either profile.
+These nine skills run in the current session without delegation or an SDLC ticket. Both `developer` and `architect` install independently. Choose Claude Code, Copilot or Codex for their skills. The rules-only `agents-md` target receives no files from either profile.
 
 | Skill | Example request |
 |---|---|
@@ -139,10 +152,10 @@ The `sdlc` profile inherits these skills and adds independent ticket review. The
 
 ## The `architect` profile
 
-Install for both Claude Code and GitHub Copilot, or pass just one target.
+Choose one or more targets for the architect skills and agents.
 
 ```bash
-npx --allow-git=all github:Pavel-Kuchynski/ai-bootstrap install architect --target claude,copilot
+npx --allow-git=all github:Pavel-Kuchynski/ai-bootstrap install architect --target claude,copilot,codex
 ```
 
 Invoke the `architect` skill in the main assistant session with an idea, brief, or issue link. The orchestrator routes work to one specialist per stage and relays their questions and results. You can stop at a plan, request drafts or ask for publication.
@@ -181,7 +194,7 @@ Work stops at stages 4 and 9 until the developer confirms. At stage 9 the main s
 
 Stage 10 is needed when a ticket is closed only after a rollout or manual actions (cloud setup): until then the commit contains `Refs #N`, and `Closes #N` is used if there are no such criteria. The structure of `.sdlc/` and the general rules for formatting artifacts are described in `skills/sdlc/artifacts.md`. The profile's `rules/` folder holds the language rules (TypeScript, JavaScript, Python) that the implementer and the reviewer must follow. An authenticated `gh` is required.
 
-The explorer and the verifier run on `haiku`, the implementer and the reviewer on `sonnet` (the `model` field in their frontmatter). This field is not carried over to Copilot. Discovery checks the baseline state (tests and linter) and, where it is safe, external configuration in read-only mode. The implementer runs only the test suites that cover its changes and records each run in the task; the verifier checks those records instead of running the tests again, and CI runs the full suite on the PR. The verifier starts from a fact sheet, `skills/sdlc-preflight/facts.mjs <TICKET>`: plan and criteria counts, the recorded test runs per task, rule-name gaps and changed files no task mentions. It reports all gaps in one run. On repeat preflight it rechecks fixes, affected items and unresolved gaps, carrying forward unaffected results from the previous report when the evidence still holds. Preflight and review are always run by subagents, not by the orchestrator. The `.sdlc/` folder must be kept in git's ignore list: the orchestrator checks this before starting work.
+In Claude Code the explorer and the verifier run on `haiku`, the implementer and the reviewer on `sonnet` (the `model` field in their frontmatter). Copilot and Codex use their own model settings. Discovery checks the baseline state (tests and linter) and, where it is safe, external configuration in read-only mode. The implementer runs only the test suites that cover its changes and records each run in the task; the verifier checks those records instead of running the tests again, and CI runs the full suite on the PR. The verifier starts from a fact sheet, `skills/sdlc-preflight/facts.mjs <TICKET>`: plan and criteria counts, the recorded test runs per task, rule-name gaps and changed files no task mentions. It reports all gaps in one run. On repeat preflight it rechecks fixes, affected items and unresolved gaps, carrying forward unaffected results from the previous report when the evidence still holds. Preflight and review are always run by subagents, not by the orchestrator. The `.sdlc/` folder must be kept in git's ignore list: the orchestrator checks this before starting work.
 
 In Claude Code, the profile's `PreToolUse` hook (`.ai-bootstrap/hooks/sdlc-hook.mjs`) enforces the mechanical rules instead of leaving them to the agents:
 
@@ -213,7 +226,7 @@ Test runs leave evidence: the implementer runs each Red, Green, Subset and Lint 
 
 The two decisions that belong to the developer go through Claude Code's permission prompt: the hook answers `ask` when the plan is set to `status: approved`, and for `git commit`, `git push` and `gh pr create` on a ticket branch once preflight and review have passed.
 
-`node <settings>/skills/sdlc/status.mjs [<TICKET>] [--findings]` prints the same status line and the side findings for any assistant; the ticket defaults to the one in the branch name. The hook does nothing in a repository without `.sdlc/`; the ticket gates apply only on a ticket branch (`<type>/<TICKET>-<slug>`) whose `.sdlc/<TICKET>/` exists. `SDLC_HOOKS=off` in the environment turns it off; `SDLC_HOOKS_SKIP=<check>[,<check>]` turns off single checks, by the names a denial and the log show (`side-findings`, `verifier-launch`, `ship-gate`, `sdlc-implementer-stop`, ...). An error in the hook never blocks a tool call. Copilot and `AGENTS.md` have no hooks and follow the same rules from the text.
+`node <settings>/skills/sdlc/status.mjs [<TICKET>] [--findings]` prints the same status line and the side findings for any assistant; the ticket defaults to the one in the branch name. The hook does nothing in a repository without `.sdlc/`; the ticket gates apply only on a ticket branch (`<type>/<TICKET>-<slug>`) whose `.sdlc/<TICKET>/` exists. `SDLC_HOOKS=off` in the environment turns it off; `SDLC_HOOKS_SKIP=<check>[,<check>]` turns off single checks, by the names a denial and the log show (`side-findings`, `verifier-launch`, `ship-gate`, `sdlc-implementer-stop`, ...). An error in the hook never blocks a tool call. For Codex, use `.agents` for `<settings>`. The `codex`, `copilot` and `agents-md` targets rely on written instructions for these checks. The installer registers the SDLC hooks only for Claude Code.
 
 Every artifact keeps a "Side findings" section, and before the commit the orchestrator shows the developer a summary of them. Manual steps from the plan are immediately opened as separate issues. The plan's assumptions about the environment are verified with a command before approval, and `artifacts.md` describes how to tell line-ending noise (`core.autocrlf`) from real edits on Windows. Small tickets are not split into many tasks.
 

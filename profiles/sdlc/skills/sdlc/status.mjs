@@ -4,7 +4,7 @@
 //
 //   node <settings>/skills/sdlc/status.mjs [<TICKET>] [--findings]
 //
-// <settings> is `.claude` or `.github`. Without <TICKET> the ticket comes from the branch name
+// <settings> is `.agents`, `.claude` or `.github`. Without <TICKET> the ticket comes from the branch name
 // (<type>/<TICKET>-<slug>). It reads .sdlc/<TICKET>/ and changes nothing.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';

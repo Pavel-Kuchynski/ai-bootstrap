@@ -53,18 +53,42 @@ export const TARGETS = {
     },
   },
   'agents-md': {
-    label: 'Other agents that read AGENTS.md: Codex, Cursor, ... (AGENTS.md)',
-    // Scoped rules are not inlined: the agent fetches them for the files it is about to edit.
-    render: ({ rules }) => {
-      const global = rules.filter((r) => !pathsOf(r));
-      const scoped = rules.filter(pathsOf);
-      const sections = [global.length ? joinRules(global) : '', scoped.length ? scopedRulesInstruction(scoped) : ''].filter(Boolean);
-      return [...(sections.length ? [block('AGENTS.md', sections.join('\n\n'))] : []), ...rulesScript(rules)];
-    },
+    label: 'AGENTS.md only (rules for Cursor and other agents)',
+    render: ({ rules }) => agentsMdRules(rules),
+  },
+  codex: {
+    label: 'OpenAI Codex (.agents/skills/, .codex/agents/, AGENTS.md)',
+    render: ({ agents, skills, rules }) => [
+      ...agents.map(codexAgent),
+      ...skills.flatMap((s) => skillFiles('.agents/skills', s)),
+      ...agentsMdRules(rules),
+    ],
   },
 };
 
 export const TARGET_NAMES = Object.keys(TARGETS);
+
+function codexAgent(agent) {
+  // The bundled launchers refer to skills relative to the Claude or Copilot settings directory.
+  const instructions = agent.body.trim().replace(
+    /`(skills\/[^`]+)` in the installed assistant settings directory \(`\.claude\/` or `\.github\/`\)/g,
+    '`.agents/$1`',
+  );
+  const fields = { name: agent.name, description: agent.meta.description, developer_instructions: instructions };
+  // TOML basic strings use JSON escapes, but also require DEL to be escaped.
+  const toml = Object.entries(fields)
+    .map(([key, value]) => `${key} = ${JSON.stringify(String(value)).replace(/\x7f/g, '\\u007f')}`)
+    .join('\n');
+  return file(`.codex/agents/${agent.name}.toml`, `${toml}\n`);
+}
+
+// Scoped rules are fetched for the files the agent is about to edit.
+function agentsMdRules(rules) {
+  const global = rules.filter((r) => !pathsOf(r));
+  const scoped = rules.filter(pathsOf);
+  const sections = [global.length ? joinRules(global) : '', scoped.length ? scopedRulesInstruction(scoped) : ''].filter(Boolean);
+  return [...(sections.length ? [block('AGENTS.md', sections.join('\n\n'))] : []), ...rulesScript(rules)];
+}
 
 export function pathsOf(rule) {
   const { paths } = rule.meta;

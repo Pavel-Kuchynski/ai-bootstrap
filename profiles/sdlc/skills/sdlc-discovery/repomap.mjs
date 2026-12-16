@@ -5,7 +5,7 @@
 //   node <settings>/skills/sdlc-discovery/repomap.mjs status
 //   node <settings>/skills/sdlc-discovery/repomap.mjs stamp <area> [<area>...]
 //
-// <settings> is `.claude` or `.github`. The map is .sdlc/_repo/map.md (written by the explorer, local, never
+// <settings> is `.agents`, `.claude` or `.github`. The map is .sdlc/_repo/map.md (written by the explorer, local, never
 // committed): areas, each with `- paths: `<glob>`` and an entry. `stamp` records the content of the files of
 // an area in .sdlc/_repo/stamps.json, after the explorer checked the entry against the code. `status` compares
 // the stamps with the files now: an area is valid while none of its files changed, stale when one did, and

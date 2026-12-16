@@ -4,7 +4,7 @@
 //
 //   node <settings>/skills/sdlc-preflight/facts.mjs <TICKET> [--base <ref>]
 //
-// <settings> is `.claude` or `.github`. Run it anywhere inside the repository. The base defaults to
+// <settings> is `.agents`, `.claude` or `.github`. Run it anywhere inside the repository. The base defaults to
 // origin/HEAD, then main. It reads .sdlc/<TICKET>/ and git, and changes nothing.
 import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';

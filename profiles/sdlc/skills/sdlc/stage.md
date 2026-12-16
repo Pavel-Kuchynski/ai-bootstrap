@@ -1,6 +1,6 @@
 # Stage session
 
-Run the single stage named by the `SDLC skill:` header for the given ticket. If the brief omits the ticket, use the branch name (`<type>/<TICKET>-<slug>`) or return `question` if still unknown. Use the installed assistant settings directory (`.claude/` or `.github/`) for `<settings>`. Read [artifacts.md](artifacts.md) for the environment and artifact ownership rules.
+Run the single stage named by the `SDLC skill:` header for the given ticket. If the brief omits the ticket, use the branch name (`<type>/<TICKET>-<slug>`) or return `question` if still unknown. Use `.agents` for `<settings>` in Codex, `.claude` in Claude Code or `.github` in Copilot. Read [artifacts.md](artifacts.md) for the environment and artifact ownership rules.
 
 ## Initialization and routing
 

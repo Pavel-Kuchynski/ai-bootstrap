@@ -80,7 +80,7 @@ async function askTargets(cwd) {
   try {
     // The async iterator buffers lines, so pasted or piped answers are not lost.
     for await (const answer of rl) {
-      const picked = answer.split(/[s,]+/).filter(Boolean).map((v) => TARGET_NAMES[Number(v) - 1] ?? (TARGET_NAMES.includes(v) ? v : null));
+      const picked = answer.split(/[\s,]+/).filter(Boolean).map((v) => TARGET_NAMES[Number(v) - 1] ?? (TARGET_NAMES.includes(v) ? v : null));
       if (picked.length && picked.every(Boolean)) return [...new Set(picked)];
       console.log(`  please enter numbers from 1 to ${TARGET_NAMES.length}`);
       rl.prompt();

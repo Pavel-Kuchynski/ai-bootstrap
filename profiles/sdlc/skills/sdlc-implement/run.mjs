@@ -5,7 +5,7 @@
 //
 //   node <settings>/skills/sdlc-implement/run.mjs <Red|Green|Subset|Lint> [--task <N>] [--suite <name>] -- <command...>
 //
-// <settings> is `.claude` or `.github`. The ticket comes from the branch name (<type>/<TICKET>-<slug>),
+// <settings> is `.agents`, `.claude` or `.github`. The ticket comes from the branch name (<type>/<TICKET>-<slug>),
 // the task from --task or the task with `status: in-progress`. --suite names a suite of the "Test suites"
 // map in discovery/code.md: the run is recorded with the name and with a fingerprint of the files the suite
 // covers, so the hooks can tell which suites ran and whether their content changed since. The command's

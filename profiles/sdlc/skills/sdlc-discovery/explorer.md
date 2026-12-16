@@ -11,7 +11,7 @@ Before starting, read [artifacts.md](../sdlc/artifacts.md) and follow the shared
 - Writes: `.sdlc/_repo/map.md`, the code map shared by all tickets (format: "Code map" in `artifacts.md`).
 
 1. Read the `discovery/issue.md` you were given. If it has an "Attachments" section, use what it says an image shows as evidence and cite it; where it says "not viewed", keep the related fact as an "assumption". Note down the key entities for yourself: terms, endpoints, commands, error messages.
-2. Learn where the tests are and how they run from the repository map (`CLAUDE.md`, the README) and the build manifests. Do not survey modules the ticket does not touch. In Claude Code a hook gives you the git, line-ending and manifest facts at start, and your brief names the paths and questions to start from.
+2. Learn where the tests are and how they run from the repository map (`AGENTS.md`, `CLAUDE.md`, the README) and the build manifests. Do not survey modules the ticket does not touch. In Claude Code a hook gives you the git, line-ending and manifest facts at start, and your brief names the paths and questions to start from.
    **Code map.** Earlier tickets left what they learned in `.sdlc/_repo/map.md`. In Claude Code a hook tells you at start which areas are valid, stale or unverified; without it run `node <settings>/skills/sdlc-discovery/repomap.mjs status`. For a valid area use its entry and do not re-read its code, except the exact places the plan will rely on. For a stale one read only what changed. After you read an area, write or correct its entry and run `repomap.mjs stamp <area>...`. Stamp only entries you checked against the code. Add areas only for code you explored for this ticket. Copy the "Test suites" lines and the commands for `code.md` from the map instead of finding them again, and run the baseline anyway.
 3. Find the code related to the ticket: search by keywords, then follow the call chain in both directions. Look at `git log` for the files you find to understand recent changes. Make parallel tool calls, use `Grep` with limits and partial `Read`s, and do not read a file twice.
 4. **Keep your context small**, because every token you read or write is paid again on each later turn:
@@ -50,7 +50,7 @@ Before starting, read [artifacts.md](../sdlc/artifacts.md) and follow the shared
 
    ## Docs and conventions
    - Docs that describe the behaviour the ticket changes (README, `CLAUDE.md`, docs folders): `path:line` and the sentence that will go stale. Find them by searching for the names of the changed functions, files, commands and user-visible texts. "None found" if the search found nothing.
-   - The project's own convention files for the touched code (`CLAUDE.md`, `CONTRIBUTING.md`, project skills such as `.claude/skills/*/SKILL.md` or `.github/skills/*/SKILL.md`): the path and the line that applies. Include these paths in specialist briefs so each specialist can read the applicable project instructions.
+   - The project's own convention files for the touched code (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, project skills such as `.agents/skills/*/SKILL.md`, `.claude/skills/*/SKILL.md` or `.github/skills/*/SKILL.md`): the path and the line that applies. Include these paths in specialist briefs so each specialist can read the applicable project instructions.
 
    ## Related code
    - `path/file.ext:line` — what may break or what needs to be taken into account.
