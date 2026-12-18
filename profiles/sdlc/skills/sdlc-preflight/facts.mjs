@@ -221,7 +221,7 @@ export function suiteCoverage(root, map, files, changed, ledger) {
     const own = files.filter((f) => matchesAny(suite.covers, f));
     if (!own.length && !sharedHit.length) return [];
     const last = ledger.filter((e) => e.suite === suite.name && SUITE_KINDS.includes(e.kind)).at(-1) ?? null;
-    const stale = last?.fp && last.fp !== fingerprint(root, suiteFiles(map, suite, changed));
+    const stale = last?.unstable || (last?.fp && last.fp !== fingerprint(root, suiteFiles(map, suite, changed)));
     return [{ suite: suite.name, files: [...new Set([...own, ...sharedHit])], shared: sharedHit.length > 0, last, status: !last ? 'missing' : stale ? 'stale' : 'ok' }];
   });
 }
@@ -282,7 +282,7 @@ export function readLedger(root, ticket) {
 export function runEvidence(task, ledger) {
   const mine = ledger.filter((e) => e.task === task.n);
   return RUN_KINDS.filter((kind) => task.runs[kind]).flatMap((kind) => {
-    const runs = mine.filter((e) => e.kind === kind);
+    const runs = mine.filter((e) => e.kind === kind && !e.unstable);
     if (!runs.length) return [`${kind} is recorded, but run.mjs has no ${kind} run for this task`];
     if (kind === 'Red' && runs.every((e) => e.exit === 0)) return ['Red is recorded, but every Red run through run.mjs passed'];
     if (kind === 'Green' && runs.every((e) => e.exit !== 0)) return ['Green is recorded, but every Green run through run.mjs failed'];

@@ -10,6 +10,8 @@ Before starting, read [artifacts.md](../sdlc/artifacts.md) and follow the shared
 - Reads, if the task is a fix: the report it refers to (`.sdlc/<TICKET>/verification/preflight.md` or `.sdlc/<TICKET>/verification/final-report-N.md`).
 - Modifies: `.sdlc/<TICKET>/tasks/task<N>.md`, only the "Result" and "Side findings" sections.
 
+For a parallel brief, use the assigned absolute worktree path as the root for every command, edit and artifact. Limit changes to the task's `parallel_paths`. Set up local test dependencies within that worktree as needed. Pass `--task <N>` on every run. In the final handoff repeat the exact `SDLC artifact:` line from the brief so the completion hook can find your task even when the runtime reports the ticket checkout as its current directory. Use the same flag and handoff line for follow-up checks in the combined ticket checkout.
+
 ## Project rules for the files you touch
 
 Follow [File-specific rules](../sdlc/artifacts.md#file-specific-rules) before creating or editing any file, including tests. Run the lookup for the test files in Red and again for production files in Green.

@@ -28,7 +28,7 @@ export function parseArgs(argv) {
   const task = taskAt >= 0 ? Number(head[taskAt + 1]) : null;
   const suiteAt = head.indexOf('--suite');
   const suite = suiteAt >= 0 ? String(head[suiteAt + 1] ?? '').toLowerCase() : null;
-  if (!kind || !command.length || (taskAt >= 0 && !Number.isInteger(task)) || (suiteAt >= 0 && !/^[\w][\w.-]*$/.test(suite))) return null;
+  if (!kind || !command.length || (taskAt >= 0 && (!Number.isSafeInteger(task) || task < 1)) || (suiteAt >= 0 && !/^[\w][\w.-]*$/.test(suite))) return null;
   return { kind, task, suite, command };
 }
 
@@ -96,6 +96,29 @@ function main(argv) {
     return 2;
   }
   const line = commandLine(args.command);
+  const root = git(['rev-parse', '--show-toplevel']);
+  const ticket = git(['branch', '--show-current']).match(/^[^/]+\/(\d+)-/)?.[1];
+  const hasTicket = root && ticket && fs.existsSync(path.join(root, '.sdlc', ticket));
+  const tasks = hasTicket ? readTasks(root, ticket) : [];
+  const active = tasks.filter((task) => task.status === 'in-progress');
+  const marker = hasTicket && path.join(root, '.sdlc', ticket, 'tmp', 'parallel-worker.json');
+  if (marker && fs.existsSync(marker)) {
+    const { task } = JSON.parse(fs.readFileSync(marker, 'utf8'));
+    if (args.task !== task) {
+      console.error(`run.mjs: this parallel worktree requires --task ${task}`);
+      return 2;
+    }
+  }
+  if (args.task === null && active.length > 1) {
+    console.error('run.mjs: more than one task is in progress; pass --task <N>');
+    return 2;
+  }
+  if (args.task !== null && hasTicket && !tasks.some((task) => task.n === args.task)) {
+    console.error(`run.mjs: task ${args.task} does not exist for ticket ${ticket}`);
+    return 2;
+  }
+  const task = args.task ?? active[0]?.n ?? null;
+  const suite = hasTicket ? suiteRecord(root, ticket, args.suite) : {};
   // The agent types the command for its own shell: Git Bash on Windows sets SHELL, while Node's own
   // `shell: true` would use cmd.exe there.
   const shell = process.env.SHELL && fs.existsSync(process.env.SHELL) ? process.env.SHELL : null;
@@ -106,22 +129,20 @@ function main(argv) {
   const exit = child.status ?? 1;
   const last = lastLine(`${child.stdout ?? ''}\n${child.stderr ?? ''}`) || (child.error ? child.error.message : '');
 
-  const root = git(['rev-parse', '--show-toplevel']);
-  const ticket = git(['branch', '--show-current']).match(/^[^/]+\/(\d+)-/)?.[1];
-  if (!root || !ticket || !fs.existsSync(path.join(root, '.sdlc', ticket))) {
+  if (!hasTicket) {
     console.error(`run.mjs: not recorded: no ticket branch with a .sdlc/<TICKET>/ folder (exit ${exit})`);
     return exit;
   }
-  const task = args.task ?? readTasks(root, ticket).find((t) => t.status === 'in-progress')?.n ?? null;
-  const suite = suiteRecord(root, ticket, args.suite);
-  fs.appendFileSync(ledgerPath(root, ticket), `${JSON.stringify({ ts: new Date().toISOString(), task, kind: args.kind, ...suite, command: line, exit, last })}\n`);
-  const runLine = `- ${args.kind}${args.suite ? ` (${args.suite})` : ''}: \`${line}\` - exit ${exit}: ${last}`;
+  const unstable = suite.fp && suite.fp !== suiteRecord(root, ticket, args.suite).fp;
+  if (unstable) console.error('run.mjs: covered files changed during this run; rerun on stable content');
+  fs.appendFileSync(ledgerPath(root, ticket), `${JSON.stringify({ ts: new Date().toISOString(), task, kind: args.kind, ...suite, ...(unstable ? { unstable: true } : {}), command: line, exit, last })}\n`);
+  const runLine = `- ${args.kind}${args.suite ? ` (${args.suite})` : ''}: \`${line}\` - exit ${exit}: ${last}${unstable ? ' (covered files changed during run)' : ''}`;
   let recorded = false;
   try { recorded = recordTaskRun(root, ticket, task, runLine); } catch (error) { console.error(`run.mjs: task update failed: ${error.message}`); }
   console.error(`\nrun.mjs: recorded ${args.kind} for ${task ? `task ${task}` : 'no task (none in progress; pass --task)'}, exit ${exit}. For "Test runs":`);
   console.error(runLine);
   if (!recorded) console.error('run.mjs: could not update task Result; copy the line above into its Test runs.');
-  return exit;
+  return unstable && exit === 0 ? 1 : exit;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

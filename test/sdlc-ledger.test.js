@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { install } from '../src/installer.js';
 import { commandLine, lastLine, parseArgs } from '../profiles/sdlc/skills/sdlc-implement/run.mjs';
@@ -20,6 +21,8 @@ const write = (rel, text) => {
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 const doc = (state, body = '') => `---\nticket: 42\nstatus: ${state}\n---\n\n${body}`;
 const runMjs = (...args) => spawnSync(process.execPath, ['.claude/skills/sdlc-implement/run.mjs', ...args], { cwd: root, encoding: 'utf8' });
+const runWorker = (cwd, ...args) => promisify(execFile)(process.execPath, ['.claude/skills/sdlc-implement/run.mjs', ...args], { cwd });
+const parallel = (action) => spawnSync(process.execPath, ['.claude/skills/sdlc-implement/parallel.mjs', action], { cwd: root, encoding: 'utf8' });
 const ledger = () => (fs.existsSync(path.join(root, '.sdlc/42/ledger.jsonl')) ? read('.sdlc/42/ledger.jsonl').trim().split('\n').map((l) => JSON.parse(l)) : []);
 const pre = (tool_name, tool_input) => hook.run('PreToolUse', { cwd: root, tool_name, tool_input }, { CLAUDE_PROJECT_DIR: root });
 
@@ -98,6 +101,108 @@ describe('run.mjs process', () => {
     const result = runMjs('Red');
     assert.equal(result.status, 2);
     assert.match(result.stderr, /^usage:/);
+  });
+
+  it('requires an explicit task before running a command when two tasks are active', () => {
+    write('.sdlc/42/tasks/task3.md', doc('in-progress', '## Result\n'));
+    const result = runMjs('Lint', '--', 'node -e "process.exit(5)"');
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /more than one task is in progress; pass --task/);
+    assert.deepEqual(ledger(), []);
+  });
+
+  it('marks suite evidence stale if covered files change during the command', () => {
+    write('.sdlc/42/discovery/code.md', '## Tests\nTest suites:\n- unit: `node -e "0"` - covers `*.js`\n');
+    write('a.js', 'before');
+    const result = runMjs('Subset', '--suite', 'unit', '--', 'node -e "require(\'node:fs\').writeFileSync(\'a.js\', \'after\')"');
+    assert.equal(result.status, 1);
+    assert.equal(ledger()[0].unstable, true);
+    assert.match(result.stderr, /covered files changed during this run/);
+    const facts = spawnSync(process.execPath, ['.claude/skills/sdlc-preflight/facts.mjs', '42'], { cwd: root, encoding: 'utf8' });
+    assert.match(facts.stdout, /unit.*STALE/);
+  });
+});
+
+describe('parallel implementation', () => {
+  const taskFile = (n) => `.sdlc/42/tasks/task${n}.md`;
+  const task = (state, files, dependencies = []) =>
+    doc(state, '## Result\n\n## Side findings\nnone\n')
+      .replace('\n---\n', `\ndepends_on: ${JSON.stringify(dependencies)}\nparallel_paths: ${JSON.stringify(files)}\n---\n`);
+
+  it('selects disjoint, ready tasks and safely integrates their worktree results on retry', async () => {
+    write('prerequisite.js', 'available in both worker worktrees');
+    write(taskFile(2), task('todo', ['first.js'], [1]));
+    write(taskFile(3), task('todo', ['first.js']));
+    write(taskFile(4), task('todo', ['blocked.js'], [2]));
+    write(taskFile(5), task('todo', ['second file.js']));
+    const prepare = parallel('prepare');
+    assert.equal(prepare.status, 0, prepare.stderr);
+    const batch = JSON.parse(prepare.stdout);
+    assert.equal(batch.mode, 'parallel');
+    assert.deepEqual(batch.tasks.map(({ task }) => task), [2, 5]);
+    assert.deepEqual(JSON.parse(parallel('prepare').stdout), batch);
+    for (const { task: n } of batch.tasks) {
+      write(taskFile(n), read(taskFile(n)).replace('status: todo', 'status: in-progress'));
+    }
+    const [first, second] = batch.tasks;
+    const handback = await hook.run('SubagentStop', {
+      cwd: root,
+      agent_id: 'worker-5',
+      agent_type: 'sdlc-implementer',
+      last_assistant_message: `SDLC artifact: ${second.artifact}`,
+    }, { CLAUDE_PROJECT_DIR: root });
+    assert.match(handback.reason, /Found in task 5 Result/);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(second.cwd, '.sdlc/42/tmp/hook-state.json'), 'utf8')).blocks,
+      { 'implementer:task5': 1 });
+
+    await Promise.all(batch.tasks.map(async ({ task: n, cwd }, i) => {
+      const filename = ['first.js', 'second file.js'][i];
+      assert.equal(fs.readFileSync(path.join(cwd, 'prerequisite.js'), 'utf8'), read('prerequisite.js'));
+      fs.writeFileSync(path.join(cwd, filename), `task ${n}`);
+      const result = path.join(cwd, taskFile(n));
+      fs.writeFileSync(result, fs.readFileSync(result, 'utf8').replace('## Result\n', `## Result\nImplemented task ${n}.\n\nChanged files:\n- \`${filename}\`\n`));
+      await assert.rejects(runWorker(cwd, 'Lint', '--task', n === 2 ? '5' : '2', '--', 'node -e "0"'), /this parallel worktree requires --task/);
+      await runWorker(cwd, 'Lint', '--task', String(n), '--', 'node -e "0"');
+    }));
+    assert.equal(fs.existsSync(path.join(first.cwd, 'second file.js')), false);
+    assert.equal(fs.existsSync(path.join(second.cwd, 'first.js')), false);
+    assert.equal(fs.existsSync(path.join(root, 'first.js')), false);
+    const digest = await hook.run('PostToolUse', {
+      cwd: root,
+      tool_name: 'Agent',
+      tool_input: { subagent_type: 'sdlc-implementer', prompt: `SDLC artifact: ${second.artifact}` },
+    }, { CLAUDE_PROJECT_DIR: root });
+    assert.match(digest.hookSpecificOutput.additionalContext, /tasks\/task5\.md[\s\S]*Lint 1/);
+
+    const extra = path.join(first.cwd, 'prerequisite.js');
+    fs.writeFileSync(extra, 'out of scope');
+    const conflict = parallel('integrate');
+    assert.equal(conflict.status, 1);
+    assert.match(conflict.stderr, /Task 2 changed paths outside its parallel scope: prerequisite.js/);
+    assert.equal(fs.existsSync(path.join(root, 'first.js')), false);
+    fs.writeFileSync(extra, read('prerequisite.js'));
+
+    write('user-edit.js', 'new canonical change');
+    const changed = parallel('integrate');
+    assert.equal(changed.status, 1);
+    assert.match(changed.stderr, /ticket checkout changed during parallel work/);
+    fs.rmSync(path.join(root, 'user-edit.js'));
+
+    const integrated = parallel('integrate');
+    assert.equal(integrated.status, 0, integrated.stderr);
+    assert.deepEqual(JSON.parse(integrated.stdout), { mode: 'integrated', tasks: [2, 5] });
+    assert.equal(read('first.js'), 'task 2');
+    assert.equal(read('second file.js'), 'task 5');
+    assert.equal(git('diff', '--cached', '--name-only').stdout.trim(), '');
+    assert.match(read(taskFile(2)), /status: in-progress[\s\S]*Implemented task 2[\s\S]*Lint:/);
+    assert.match(read(taskFile(5)), /status: in-progress[\s\S]*Implemented task 5[\s\S]*Lint:/);
+    assert.deepEqual(ledger().map(({ task }) => task).sort((a, b) => a - b), [2, 5]);
+
+    const batchFile = '.sdlc/42/tmp/parallel.json';
+    write(batchFile, JSON.stringify({ ...JSON.parse(read(batchFile)), integrated: false }));
+    const retry = parallel('integrate');
+    assert.equal(retry.status, 0, retry.stderr);
+    assert.equal(ledger().length, 2);
   });
 });
 
