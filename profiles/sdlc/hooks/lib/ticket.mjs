@@ -25,7 +25,14 @@ export function currentBranch(root) {
 
 export function context(input, env = process.env) {
   const cwd = input.cwd ?? process.cwd();
-  const root = findRoot(env.CLAUDE_PROJECT_DIR ?? cwd) ?? findRoot(cwd);
+  let root = findRoot(env.CLAUDE_PROJECT_DIR ?? cwd) ?? findRoot(cwd);
+  if (root && input.agent_type === 'sdlc-implementer') {
+    const file = input.tool_input?.file_path;
+    const local = findRoot(file ? path.dirname(path.resolve(cwd, file)) : cwd);
+    const worktree = local && path.relative(root, local).split(path.sep).join('/');
+    const match = worktree?.match(/^\.sdlc\/(\d+)\/tmp\/parallel\/task(\d+)$/);
+    if (match && fs.existsSync(path.join(local, '.sdlc', match[1], 'tmp', 'parallel-worker.json'))) root = local;
+  }
   let branch;
   return {
     cwd,

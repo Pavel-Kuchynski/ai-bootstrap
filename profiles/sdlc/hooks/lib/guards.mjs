@@ -26,7 +26,7 @@ const OWNERS = [
   [/^verification\/preflight\.md$/, ['sdlc-verifier']],
   [/^verification\/final-report-\d+\.md$/, ['sdlc-reviewer', MAIN]],
   [/^verification\/post-deploy\.md$/, [MAIN]],
-  // Only sdlc-implement/run.mjs appends to it, through the shell.
+  // run.mjs records these entries. parallel.mjs imports them during integration.
   [/^ledger\.jsonl$/, []],
 ];
 
@@ -190,7 +190,7 @@ function fileChecks(tool, toolInput, ctx) {
 
   const owners = OWNERS.find(([re]) => re.test(artifact))?.[1];
   if (!owners) return [];
-  if (!owners.length) return [deny('ledger', `\`${artifact}\` is the record of real test runs and is written only by sdlc-implement/run.mjs. Run the command through it instead.`)];
+  if (!owners.length) return [deny('ledger', `\`${artifact}\` is the record of real test runs, written only by sdlc-implement/run.mjs and the parallel integration helper. Run the command through run.mjs instead.`)];
   if (!owners.includes(who)) {
     if (task) return [deny('ownership', 'Only sdlc-stage and sdlc-implementer write task files. Only sdlc-stage changes task status.')];
     const by = owners.map((o) => (o === MAIN ? 'the orchestrator' : o)).join(' or ');

@@ -113,18 +113,47 @@ async function reviewerContext(root, ticket, f, n, facts) {
   return lines.join('\n');
 }
 
+function parallelBatch(root, ticket) {
+  const file = path.join(root, '.sdlc', ticket, 'tmp', 'parallel.json');
+  const batch = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
+  return batch?.integrated ? null : batch;
+}
+
+function workerRoot(root, ticket, task) {
+  return path.join(root, '.sdlc', ticket, 'tmp', 'parallel', `task${task}`);
+}
+
 export async function subagentStop(input, ctx) {
-  const { root, ticket } = ctx;
+  let { root } = ctx;
+  const { ticket } = ctx;
   const type = input.agent_type;
   if (!ticket) return null;
+  let task;
+  let facts;
+  if (type === 'sdlc-implementer') {
+    facts = await loadFacts(root);
+    if (!facts) return null;
+    const active = facts.readTasks(root, ticket).filter((item) => item.status === 'in-progress');
+    const artifact = briefArtifact(input.last_assistant_message, ticket);
+    const batch = parallelBatch(root, ticket);
+    if (batch) {
+      const n = batch.tasks.find((n) => artifact === `tasks/task${n}.md`);
+      if (!n) return `SDLC hook: include the assigned SDLC artifact: .sdlc/${ticket}/tasks/task<N>.md line in your handoff.`;
+      root = workerRoot(root, ticket, n);
+      task = facts.readTasks(root, ticket).find((item) => item.n === n && item.status === 'in-progress');
+    } else if (active.length > 1) {
+      task = active.find((item) => artifact === `tasks/task${item.n}.md`);
+      if (!task) return `SDLC hook: include the assigned SDLC artifact: .sdlc/${ticket}/tasks/task<N>.md line in your handoff.`;
+    } else {
+      [task] = active;
+    }
+    if (!task) return null;
+  }
   const state = readState(root, ticket);
   const run = state.agents[input.agent_id ?? type];
   let key;
   let problems;
   if (type === 'sdlc-implementer') {
-    const facts = await loadFacts(root);
-    const task = facts?.readTasks(root, ticket).find((t) => t.status === 'in-progress');
-    if (!task) return null;
     key = `implementer:task${task.n}`;
     problems = await taskEvidenceProblems(facts, root, ticket, task);
   } else if (type === 'sdlc-verifier') {
@@ -201,11 +230,14 @@ export async function subagentDigest(input, ctx) {
   if (!artifact || !expected.test(artifact)) return null;
 
   const label = `.sdlc/${ticket}/${artifact}`;
-  const text = readArtifact(ctx.root, ticket, artifact);
+  const batch = type === 'sdlc-implementer' ? parallelBatch(ctx.root, ticket) : null;
+  const task = batch?.tasks.find((n) => artifact === `tasks/task${n}.md`);
+  const root = task ? workerRoot(ctx.root, ticket, task) : ctx.root;
+  const text = readArtifact(root, ticket, artifact);
   const artifactStatus = status(text);
   if (!artifactStatus) return `SDLC result: ${label}\nStatus: ${text === null ? 'missing' : 'missing from frontmatter'}\nCheck the worker result before advancing.`;
 
-  const facts = await loadFacts(ctx.root);
+  const facts = await loadFacts(root);
   if (!facts) return null;
   const lines = [`SDLC result: ${label}`, `Status: ${artifactStatus}`];
   if (type === 'sdlc-reviewer') {

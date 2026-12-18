@@ -1,6 +1,6 @@
 ---
 name: sdlc-tasks
-description: SDLC stage 5. Splits the approved plan into sequential subtasks in .sdlc/<TICKET>/tasks/task<N>.md. Use after the plan is approved.
+description: SDLC stage 5. Splits the approved plan into ordered subtasks with dependencies in .sdlc/<TICKET>/tasks/task<N>.md. Use after the plan is approved.
 ---
 
 # SDLC 5: splitting into subtasks
@@ -62,3 +62,5 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
    ```
 
 4. Show the developer the list of tasks, one line per task.
+
+When the developer requested parallel implementation, use `depends_on` for every task that supplies code, tests, configuration or an interface this task needs. For each task that can run independently of another ready task, add `parallel_paths: ["src/export.js", "test/export.test.js"]` to its frontmatter. List the exact paths of all files it may create, modify or delete, including documentation and old and new paths for a rename. Leave the field out if the paths are unknown or the task's tools or tests need a shared mutable resource that cannot be isolated. Keep dependent or overlapping changes in order. Include eligible pairs when showing the task list.

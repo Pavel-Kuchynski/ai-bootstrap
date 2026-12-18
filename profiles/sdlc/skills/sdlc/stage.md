@@ -19,6 +19,7 @@ Return the ticket, stage, relevant artifact paths and next action with one of th
 
 - `done` for a completed stage or normal transition to the next numbered stage.
 - `delegate` when this stage needs a specialist or another skill's result before it can finish. Give the agent type, exact output artifact path and brief following [Specialist briefs](SKILL.md#specialist-briefs). Continue when the orchestrator returns the result. Use the forwarded hook digest for passed reports and read only sections needed for later work.
+- For an eligible parallel batch, return one `delegate` with a separate implementer brief and worktree path for each task. Resume with both outcomes using the saved batch.
 - `question` when the developer needs to decide. Return the exact question, concise context and options. Wait for the exact answer and never assume a decision.
 - `blocked` for a required specialist that is unavailable, missing access or another blocker. Explain what must change to resume. Respect permission prompts.
 
