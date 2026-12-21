@@ -2,7 +2,7 @@
 // an empty list lets the tool call through. The text rules they enforce are in the sdlc skills.
 import fs from 'node:fs';
 import path from 'node:path';
-import { TASK_HANDOFF, briefArtifact, loadFacts, loadSkillScript, subagentStop, taskEvidenceProblems, verifierLaunchProblems } from './subagents.mjs';
+import { TASK_HANDOFF, briefArtifact, completedProblems, implementerLaunchProblem, loadFacts, loadSkillScript, subagentStop, taskEvidenceProblems, verifierLaunchProblems } from './subagents.mjs';
 import { commands, ghCall, gitCall, hasFlag, optionValues, program } from './shell.mjs';
 import { BRANCH_TICKET, artifactOf, contentAfter, frontmatter, latestReport, readArtifact, relative, status } from './ticket.mjs';
 
@@ -71,7 +71,16 @@ export async function preToolUse(input, ctx) {
 
 async function shellChecks(line, ctx) {
   const found = [];
+  // File edits have a before/after check. Catch common shell rewrites too,
+  // then recheck saved evidence at delegation boundaries regardless of tool.
   for (const tokens of commands(line)) {
+    const tool = program(tokens);
+    if (ctx.ticket && tokens.some((arg) => /\btasks[\\/]task\d+\.md$/i.test(arg))
+        && ((tool === 'sed' && tokens.some((arg) => /^-(?:\w*i|-in-place)/.test(arg)))
+          || ['set-content', 'add-content', 'out-file', 'tee', 'tee-object'].includes(tool)
+          || />{1,2}\s*\S*tasks[\\/]task\d+\.md\b/i.test(tokens.join(' ')))) {
+      found.push(deny('task-frontmatter', 'Use Edit to update a task file. ' + TASK_HANDOFF));
+    }
     // sdlc skill, step 7: the shell keeps its folder between calls, so a `cd` moves every later command.
     if (ctx.root && !isSdlc(ctx.agent) && CHANGE_DIR.has(program(tokens))) {
       found.push(note('change-dir', 'do not change the working directory with `cd`: the shell keeps it for every later command. Use absolute paths or the tool\'s own path argument; a subshell `(cd dir && command)` is fine.'));
@@ -107,7 +116,7 @@ async function shellChecks(line, ctx) {
     if (stages) found.push(...stagingGate(git, ctx));
     if (publishes) found.push(...exposureScan(line, git ? optionValues(git.args, ['-F', '--file']) : optionValues(gh.args, ['-F', '--body-file']), ctx));
     if (closes && !/--remove-label\s+["']?in-progress/.test(line)) {
-      found.push(note('close-label', `after the issue is closed, remove the label added at stage 1: \`gh issue edit ${gh.args.find((a) => /^\d+$/.test(a)) ?? ctx.ticket} --remove-label in-progress\` (sdlc-postdeploy, step 6).`));
+      found.push(note('close-label', `after closing, check status.mjs --closure (sdlc-postdeploy, step 6). Only for an authorized workflow-owned label: \`gh issue edit ${gh.args.find((a) => /^\d+$/.test(a)) ?? ctx.ticket} --remove-label in-progress\`.`));
     }
   }
   return found;
@@ -117,9 +126,9 @@ async function shellChecks(line, ctx) {
 async function findingsGate({ root, ticket }) {
   const status = await loadSkillScript(root, 'sdlc/status.mjs');
   if (!status) return [];
-  const findings = status.distinctFindings(root, ticket);
+  const findings = status.unresolvedFindings(root, ticket);
   const decided = status.decisions(readArtifact(root, ticket, 'plan.md')).length;
-  if (findings.length <= decided) return [];
+  if (!findings.length) return [];
   const list = findings.slice(0, 10).map((f) => status.findingLine({ ...f, text: f.text.slice(0, 160) }));
   return [
     deny('side-findings',
@@ -217,7 +226,14 @@ async function taskChecks({ agent, root }, ticket, n, before, after) {
   if (before === null && to === 'todo') return [];
   if (from === to) return [];
   if (agent !== 'sdlc-stage') return [deny('task-frontmatter', 'Only sdlc-stage changes task status.')];
-  if (from === 'done') return [deny('task-frontmatter', `Task ${n} is already done. Continue with the next task or create a new fix task.`)];
+  if (from === 'done') {
+    if (to === 'in-progress' && before.replace(/^status:[ \t]*done/m, 'status: in-progress') === after) {
+      const facts = await loadFacts(root);
+      const task = facts?.readTasks(root, ticket).find((t) => t.n === n);
+      if (task && completedProblems(facts, task, facts.readLedger(root, ticket)).length) return [];
+    }
+    return [deny('task-frontmatter', `Task ${n} is already done. Continue with the next task or create a new fix task.`)];
+  }
   if (from === 'todo' && to === 'in-progress') return [];
   if (from !== 'in-progress' || to !== 'done') return [deny('task-frontmatter', 'Create tasks as todo, then move them to in-progress before marking them done.')];
 
@@ -277,9 +293,8 @@ async function agentChecks(toolInput, ctx) {
   else if (!fs.existsSync(path.join(ctx.root, '.sdlc', branchTicket))) found.push(deny('branch', `the branch \`${ctx.branch}\` is ticket ${branchTicket}, but .sdlc/${branchTicket}/ does not exist.`));
   else if (type === 'sdlc-implementer') {
     const artifact = briefArtifact(toolInput.prompt, branchTicket);
-    if (artifact && TASK_FILE.test(artifact) && status(readArtifact(ctx.root, branchTicket, artifact)) === 'done') {
-      found.push(deny('implementer-launch', `${artifact} is already done. Resume sdlc-stage with the saved Result and continue to the next task or preflight.`));
-    }
+    const problem = await implementerLaunchProblem(ctx.root, branchTicket, artifact?.match(TASK_FILE)?.[1]);
+    if (problem) found.push(deny('implementer-launch', problem));
   } else if (type === 'sdlc-verifier') {
     const unfinished = await verifierLaunchProblems(ctx.root, branchTicket);
     if (unfinished.length) found.push(deny('verifier-launch', `preflight would fail: ${unfinished.join('; ')}. Finish the tasks in sdlc-implement (a task is done only with its test runs recorded, and every suite that covers a changed file has a fresh run), then launch the verifier.`));

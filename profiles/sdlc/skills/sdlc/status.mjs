@@ -7,6 +7,7 @@
 // <settings> is `.agents`, `.claude` or `.github`. Without <TICKET> the ticket comes from the branch name
 // (<type>/<TICKET>-<slug>). It reads .sdlc/<TICKET>/ and changes nothing.
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -40,7 +41,7 @@ export function sideFindings(root, ticket) {
   ];
   return sources.flatMap((source) => {
     const text = read(root, ticket, source);
-    return text ? findingItems(text).map((item) => ({ source, text: item })) : [];
+    return text ? findingItems(text).filter((item) => !/^\[info\]\s/i.test(item)).map((item) => ({ source, text: item })) : [];
   });
 }
 
@@ -86,6 +87,21 @@ export function decisions(planText) {
     });
 }
 
+// Similarity is a display hint only. A decision covers a specific statement
+// (or its stable ID), never another finding just because some words match.
+export function unresolvedFindings(root, ticket) {
+  const keys = new Set(decisions(read(root, ticket, 'plan.md')).map((line) =>
+    line.replace(/^\s*(?:[-*]|\|)\s*/, '').split('|')[0].trim()));
+  const pending = new Map();
+  for (const item of sideFindings(root, ticket)) {
+    const id = 'F-' + createHash('sha256').update(item.text).digest('hex').slice(0, 12);
+    if (keys.has(id) || keys.has(item.text) || keys.has(`${item.source}: ${item.text}`)) continue;
+    if (pending.has(id)) pending.get(id).also.push(item.source);
+    else pending.set(id, { ...item, id, also: [] });
+  }
+  return [...pending.values()];
+}
+
 export function ticketStatus(root, ticket) {
   const plan = read(root, ticket, 'plan.md');
   const tasks = readTasks(root, ticket);
@@ -118,6 +134,7 @@ export function ticketStatus(root, ticket) {
     postDeploy: postDeploy ? frontmatterStatus(postDeploy) : null,
     findings: distinctFindings(root, ticket).length,
     decisions: decisions(plan).length,
+    unresolved: unresolvedFindings(root, ticket).length,
   };
 }
 
@@ -127,7 +144,7 @@ export function renderStatus(s) {
   parts.push(`preflight ${s.preflight ?? 'not run'}`);
   parts.push(`review ${s.review ? `final-report-${s.review.n} ${s.review.status}` : 'not run'}`);
   if (s.stage === 10) parts.push(`post-deploy ${s.postDeploy}`);
-  if (s.findings) parts.push(`side findings ${s.findings}, decisions recorded ${s.decisions}`);
+  if (s.findings) parts.push(`side findings ${s.findings}, decisions recorded ${s.decisions}, unresolved statements ${s.unresolved}`);
   return `${parts.join('; ')}.`;
 }
 
@@ -136,6 +153,19 @@ export const findingLine = (f) => `- ${f.source}${f.also.length ? ` (repeated in
 export function renderFindings(root, ticket) {
   const items = distinctFindings(root, ticket);
   return items.length ? items.map(findingLine).join('\n') : '- none';
+}
+
+// Receives the live GitHub snapshot on stdin. Advice only: a stale artifact
+// cannot authorize a write, and an absent label never needs a second removal.
+export function closureStatus(root, ticket, issue) {
+  if (String(issue?.number) !== String(ticket) || !['OPEN', 'CLOSED'].includes(issue?.state)
+      || !Array.isArray(issue.labels)) return 'unknown';
+  if (issue.state === 'OPEN') return 'open';
+  if (!issue.labels.some((label) => label?.name === 'in-progress')) return 'complete';
+  const source = read(root, ticket, 'discovery/issue.md') ?? '';
+  const owner = source.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1].match(/^workflow_label: (added|pre-existing)\s*$/m)?.[1];
+  if (owner === 'pre-existing') return 'preserve';
+  return owner === 'added' ? 'check-removal-permission' : 'unknown';
 }
 
 export function branchTicket(root) {
@@ -150,8 +180,18 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (!root || !ticket || !fs.existsSync(path.join(root, '.sdlc', ticket))) {
     console.error(`usage: node <settings>/skills/sdlc/status.mjs [<TICKET>] [--findings]${ticket ? ` (no folder .sdlc/${ticket}/)` : ''}`);
     process.exitCode = 1;
+  } else if (args.includes('--closure')) {
+    let issue;
+    try { issue = JSON.parse(fs.readFileSync(0, 'utf8')); } catch { /* missing or failed lookup */ }
+    const result = closureStatus(root, ticket, issue);
+    console.log(result);
+    if (result === 'unknown') process.exitCode = 1;
   } else {
     console.log(renderStatus(ticketStatus(root, ticket)));
-    if (args.includes('--findings')) console.log(`\nSide findings:\n${renderFindings(root, ticket)}`);
+    if (args.includes('--findings')) {
+      console.log(`\nSide findings:\n${renderFindings(root, ticket)}`);
+      console.log('Unresolved statements:');
+      for (const f of unresolvedFindings(root, ticket)) console.log(`${f.id} ${findingLine(f)}`);
+    }
   }
 }

@@ -2,7 +2,17 @@
 
 Explore the code for one ticket. Leave project code unchanged.
 
+Before listing missing data or behavior under "Places to change", trace one real call from its caller through any helper, adapter and formatter to the observable output. Verify every reported location against the actual arguments (including merged context). Cite both ends as `path:line`. Distinguish a value unavailable to the caller from one the caller has but never forwards. Put unverified cases under "Risks and questions".
+
 ## Artifacts
+
+Prefer precise test inputs. When a broad directory glob is necessary, a suite may end its row with the following syntax.
+
+```text
+- backend: pytest backend - covers `backend/**` - excludes `backend/README.md`
+```
+
+Only exclude individual Markdown paths, comma-separated and backtick-quoted. Verify that the suite, fixtures and build do not read them. Record the reason outside the map. Keep uncertain inputs covered. Shared inputs always take precedence.
 
 Before starting, read [artifacts.md](../sdlc/artifacts.md) and follow the shared specialist rules.
 

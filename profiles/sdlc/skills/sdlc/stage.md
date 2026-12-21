@@ -4,6 +4,8 @@ Run the single stage named by the `SDLC skill:` header for the given ticket. If 
 
 ## Initialization and routing
 
+Keep routine handoffs to one result path, outcome and any deviation. Reuse the hook digest. Report every blocker, decision and review finding. On resume after post-deploy, return the issue state and any pending label cleanup to the main session.
+
 - For `sdlc-init`, check the environment. If `.sdlc/<TICKET>/` is absent, return stage 1. Otherwise run `node <settings>/skills/sdlc/status.mjs <TICKET>` and report the current stage. A passed post-deploy report completes the workflow.
 - For stages 1–8 and 10, read `<settings>/skills/<requested-skill>/SKILL.md` and follow its instructions and references for the stage worker. Leave specialist instructions to the named specialist. On restart check persisted artifacts and relayed decisions before repeating any action.
 

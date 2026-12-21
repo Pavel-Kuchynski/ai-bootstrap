@@ -77,7 +77,9 @@ Entry: what the area does, its entry points (a file and a symbol, no line number
 
 Record actionable problems you notice outside the task, such as vulnerable dependencies, unused packages, outdated documentation or gaps in checks. Use the "Side findings" section of `code.md`, `tasks/task<N>.md`, `preflight.md` or `final-report-N.md`. List at most 5 new items per artifact, one line each. Use "none" for an empty list. Leave out findings from earlier artifacts, tool noise, points the plan already accepts, task summaries and confirmations such as "no defect found" or "pre-existing changes untouched".
 
-At stage 9 the main session collects them for the developer (the status script and the commit gate count a finding once when later artifacts restate it in similar words). A finding that did not make it into the summary will not be seen by the developer. For each finding the developer decides whether to fix it in the ticket, open a separate issue, or reject it. Record the decision at once as a dated row in the "Process notes" of `plan.md`: `finding | decision (fix here / issue / reject) | issue #`. Wait for direct shipping approval before opening issues. Update the same row with the verified issue number.
+Keep operational details in Result. A legacy `[info]` prefix marks a non-actionable note only. Never use it for a risk. At stage 9, `status.mjs --findings` groups similar wording for display and lists unresolved statements by ID. Exact repeats share an ID. Confirm that paraphrases describe the same problem before presenting one decision for them. Record each covered ID in its own Process notes row, e.g. `F-0123456789ab | reject | none`. Use `fix here`, `issue` or `reject`. Wait for direct shipping approval before opening issues. Update the same row with the verified issue number.
+
+Check conditional rules in the installed index using `node .ai-bootstrap/rules.mjs --names <file>` and read matching text with `node .ai-bootstrap/rules.mjs <file>`. A rule with `contains` has no standalone Claude Markdown file. If the index is missing, report that lookup is unavailable before judging a rule absent.
 
 ## Public repository
 
@@ -99,8 +101,8 @@ R reads, C creates, M modifies. Paths are relative to `.sdlc/<TICKET>/`. Each sk
 | `sdlc-implement` | | R | R | R, C (fixes), M (`status`) | R (when fixing) | R (when fixing) | |
 | `sdlc-implementer` | | R | R | R, M ("Result" and "Side findings" sections) | R (when fixing) | R (when fixing) | |
 | `sdlc-preflight` | | | R, M (criteria checkboxes, via `sdlc-verifier`) | R | C via `sdlc-verifier` | | |
-| `sdlc-verifier` | | R | R, M (criteria checkboxes only) | R | R (previous), C | | |
+| `sdlc-verifier` | R | R | R, M (criteria checkboxes only) | R | R (previous), C | | |
 | `sdlc-review` | | | R | | R | C via `sdlc-reviewer`, M ("rejected" marks) | |
 | `sdlc-reviewer` | R | | R | R | | R (previous), C | |
 | `sdlc-ship` (main session) | R | R | R, M ("Process notes") | R | R | R (latest) | |
-| `sdlc-postdeploy` | | | R, M ("Process notes" section, post-deploy checkboxes) | | R | | C |
+| `sdlc-postdeploy` | R | | R, M ("Process notes" section, post-deploy checkboxes) | | R | | C |

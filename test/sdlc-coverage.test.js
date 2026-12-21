@@ -77,6 +77,24 @@ beforeEach(async () => {
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
 describe('facts parsers', () => {
+  it('excludes only declared independent docs and invalidates a changed suite definition', async () => {
+    const { suiteCoverage, suiteFingerprint } = await import('../profiles/sdlc/skills/sdlc-preflight/facts.mjs');
+    const map = suitesMap('Test suites:\n- paint: pytest paint - covers `paint/**`, `shared/**` - excludes `shared/README.md`\n- docs: build - covers `shared/**`');
+    const docs = ['shared/README.md'];
+    const changed = [...docs, 'paint/app.py'];
+    const coverage = (files, entries = []) => suiteCoverage(root, map, files, changed, entries);
+    assert.deepEqual(coverage(docs).map(c => c.suite), ['docs']);
+    const entries = [{ task: 1, kind: 'Subset', suite: 'paint', fp: suiteFingerprint(root, map, 'paint', changed) }];
+    write(docs[0], 'new docs');
+    assert.equal(coverage(changed, entries)[0].status, 'ok');
+    assert.equal(coverage(['shared/lib.py']).length, 2);
+    map.suites[0].command = 'new command';
+    assert.equal(coverage(changed, entries)[0].status, 'stale');
+    const invalid = [];
+    const unsafe = suitesMap('Test suites:\n- app: test - covers `shared/**` - excludes `**`', n => invalid.push(n));
+    assert.deepEqual(invalid, [2]);
+    assert.equal(suiteCoverage(root, unsafe, docs, docs, []).length, 1);
+  });
   it('counts run lines with a qualifier after the kind, as task 4 of ticket 100 wrote them', () => {
     const text = [
       '- Subset (backend-unit, `backend/bedrock/**`): `(cd backend/bedrock && pytest)` - 156 passed',
@@ -189,6 +207,7 @@ describe('verifier launch: suite coverage', () => {
     writeLedger(entry('Red', 1), entry('Green', 0), entry('Subset', 0, 'unit'));
     const reason = (await launch()).hookSpecificOutput.permissionDecisionReason;
     assert.match(reason, /preflight would fail: suite lint: NO RUN/);
+    assert.match(reason, /task 1 Lint is recorded/);
     assert.doesNotMatch(reason, /suite unit/);
     assert.match(reason, /SDLC_HOOKS_SKIP=verifier-launch/);
     allSuites();
