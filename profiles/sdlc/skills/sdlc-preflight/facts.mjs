@@ -128,9 +128,9 @@ export function resolveBase(root, requested) {
 
 export function changedFiles(root, base) {
   const lists = [
-    git(root, ['diff', '--name-only', `${base}...HEAD`]),
-    git(root, ['diff', '--name-only', '--cached']),
-    git(root, ['diff', '--name-only']),
+    git(root, ['diff', '--no-renames', '--name-only', `${base}...HEAD`]),
+    git(root, ['diff', '--no-renames', '--name-only', '--cached']),
+    git(root, ['diff', '--no-renames', '--name-only']),
     git(root, ['ls-files', '--others', '--exclude-standard']),
   ];
   return [...new Set(lists.flatMap((l) => l.split('\n').map((f) => f.trim()).filter(Boolean)))].sort();
@@ -156,8 +156,21 @@ export function suitesMap(codeText, onInvalid) {
       continue;
     }
     const suite = line.match(/^\s*[-*]\s*`?([\w][\w.-]*)`?\s*:\s*(.+?)\s+-\s+covers\s+(.+)$/i);
-    const covers = suite ? ticks(suite[3]) : [];
-    if (covers.length) map.suites.push({ name: suite[1].toLowerCase(), command: suite[2], covers });
+    const [include, omit, ...extra] = suite ? suite[3].split(/\s+-\s+excludes\b/i) : [];
+    const covers = include ? ticks(include) : [];
+    if (covers.length) {
+      const entry = { name: suite[1].toLowerCase(), command: suite[2], covers };
+      // Only literal documentation paths inside this suite. Shared inputs
+      // always win. Invalid exclusions leave the full suite in scope.
+      if (omit !== undefined) {
+        const files = ticks(omit);
+        if (!extra.length && /^\s*`[^`]+`(?:\s*,\s*`[^`]+`)*\s*\.?\s*$/.test(omit)
+            && files.every((file) => /\.md$/i.test(file) && !/[*?]|(^|\/)\.\.(\/|$)/.test(file) && matchesAny(covers, file))) {
+          entry.excludes = files;
+        } else onInvalid?.(i + 1, 'excludes');
+      }
+      map.suites.push(entry);
+    }
     else if (/^\s*[-*]\s|\s+-\s+covers\s+/i.test(line)) onInvalid?.(i + 1, 'suite');
   }
   return map;
@@ -205,11 +218,14 @@ export function fingerprint(root, files) {
 }
 
 // The changed files a suite covers: its own paths and the shared paths of the map.
-export const suiteFiles = (map, suite, changed) => changed.filter((f) => matchesAny([...suite.covers, ...map.shared], f));
+export const suiteFiles = (map, suite, changed) => changed.filter((file) =>
+  matchesAny(map.shared, file) || (matchesAny(suite.covers, file) && !suite.excludes?.includes(file)));
 
 export function suiteFingerprint(root, map, suiteName, changed) {
   const suite = map.suites.find((s) => s.name === suiteName);
-  return suite ? fingerprint(root, suiteFiles(map, suite, changed)) : null;
+  if (!suite) return null;
+  const inputs = fingerprint(root, suiteFiles(map, suite, changed));
+  return crypto.createHash('sha256').update(JSON.stringify([suite, map.shared, inputs])).digest('hex').slice(0, 16);
 }
 
 // For each suite that covers a file of `files` (every suite, for a shared path): was it run on the current
@@ -218,11 +234,11 @@ export function suiteFingerprint(root, map, suiteName, changed) {
 export function suiteCoverage(root, map, files, changed, ledger) {
   return map.suites.flatMap((suite) => {
     const sharedHit = files.filter((f) => matchesAny(map.shared, f));
-    const own = files.filter((f) => matchesAny(suite.covers, f));
-    if (!own.length && !sharedHit.length) return [];
-    const last = ledger.filter((e) => e.suite === suite.name && SUITE_KINDS.includes(e.kind)).at(-1) ?? null;
-    const stale = last?.unstable || (last?.fp && last.fp !== fingerprint(root, suiteFiles(map, suite, changed)));
-    return [{ suite: suite.name, files: [...new Set([...own, ...sharedHit])], shared: sharedHit.length > 0, last, status: !last ? 'missing' : stale ? 'stale' : 'ok' }];
+    const covered = suiteFiles(map, suite, files);
+    if (!covered.length) return [];
+    const last = ledger.filter((e) => Number.isInteger(e.task) && e.suite === suite.name && SUITE_KINDS.includes(e.kind)).at(-1) ?? null;
+    const stale = last?.unstable || (last?.fp && last.fp !== suiteFingerprint(root, map, suite.name, changed));
+    return [{ suite: suite.name, files: covered, shared: sharedHit.length > 0, last, status: !last ? 'missing' : stale ? 'stale' : 'ok' }];
   });
 }
 
@@ -280,14 +296,22 @@ export function readLedger(root, ticket) {
 // What a task's "Test runs" claim that the ledger does not back: a kind with no run.mjs run for the task,
 // a Red that never failed, a Green that never passed.
 export function runEvidence(task, ledger) {
-  const mine = ledger.filter((e) => e.task === task.n);
-  return RUN_KINDS.filter((kind) => task.runs[kind]).flatMap((kind) => {
-    const runs = mine.filter((e) => e.kind === kind && !e.unstable);
+  const mine = ledger.filter((e) => e.task === task.n && !e.unstable);
+  const expectedRed = (e) => e.kind === 'Red' && Number.isInteger(e.exit) && e.exit > 0
+    && !e.setupError && !e.reproduction && ![126, 127, 9009].includes(e.exit);
+  const problems = RUN_KINDS.filter((kind) => task.runs[kind]).flatMap((kind) => {
+    const runs = mine.filter((e) => e.kind === kind);
     if (!runs.length) return [`${kind} is recorded, but run.mjs has no ${kind} run for this task`];
     if (kind === 'Red' && runs.every((e) => e.exit === 0)) return ['Red is recorded, but every Red run through run.mjs passed'];
+    if (kind === 'Red' && !runs.some(expectedRed)) return ['Red needs an expected test failure, not setup errors or late reproductions'];
     if (kind === 'Green' && runs.every((e) => e.exit !== 0)) return ['Green is recorded, but every Green run through run.mjs failed'];
     return [];
   });
+  if (task.runs.Red && task.runs.Green && mine.some(expectedRed)) {
+    const firstGreen = mine.findIndex((e) => e.kind === 'Green' && e.exit === 0);
+    if (firstGreen >= 0 && firstGreen < mine.findIndex(expectedRed)) problems.push('Green passed before Red failed');
+  }
+  return problems;
 }
 
 // How many runs of each kind the ledger holds for a task.

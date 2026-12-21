@@ -3,7 +3,7 @@
 // records the run in .sdlc/<TICKET>/ledger.jsonl, so the "Test runs" a task reports can be checked
 // against runs that really happened:
 //
-//   node <settings>/skills/sdlc-implement/run.mjs <Red|Green|Subset|Lint> [--task <N>] [--suite <name>] -- <command...>
+//   node <settings>/skills/sdlc-implement/run.mjs <Red|Green|Subset|Lint> [--task <N> | --global] [--suite <name>] [--reproduction <reason>] -- <command...>
 //
 // <settings> is `.agents`, `.claude` or `.github`. The ticket comes from the branch name (<type>/<TICKET>-<slug>),
 // the task from --task or the task with `status: in-progress`. --suite names a suite of the "Test suites"
@@ -29,7 +29,13 @@ export function parseArgs(argv) {
   const suiteAt = head.indexOf('--suite');
   const suite = suiteAt >= 0 ? String(head[suiteAt + 1] ?? '').toLowerCase() : null;
   if (!kind || !command.length || (taskAt >= 0 && (!Number.isSafeInteger(task) || task < 1)) || (suiteAt >= 0 && !/^[\w][\w.-]*$/.test(suite))) return null;
-  return { kind, task, suite, command };
+  const global = head.includes('--global');
+  const at = head.indexOf('--reproduction');
+  const reproduction = at >= 0 ? head[at + 1]?.trim() : null;
+  if (at >= 0 && (!reproduction || kind !== 'Red')) return null;
+  if (global && (task || suite || reproduction)) return null;
+  if (head.length !== 1 + (task ? 2 : 0) + (suite ? 2 : 0) + (reproduction ? 2 : 0) + Number(global)) return null;
+  return { kind, task, suite, command, ...(global && { global }), ...(reproduction && { reproduction }) };
 }
 
 // The suite name and the fingerprint of its files for the ledger line, with a warning for a name the map lacks.
@@ -92,7 +98,7 @@ export function recordTaskRun(root, ticket, task, line) {
 function main(argv) {
   const args = parseArgs(argv);
   if (!args) {
-    console.error('usage: node <settings>/skills/sdlc-implement/run.mjs <Red|Green|Subset|Lint> [--task <N>] [--suite <name>] -- <command...>');
+    console.error('usage: node <settings>/skills/sdlc-implement/run.mjs <Red|Green|Subset|Lint> [--task <N> | --global] [--suite <name>] [--reproduction <reason>] -- <command...>');
     return 2;
   }
   const line = commandLine(args.command);
@@ -109,15 +115,15 @@ function main(argv) {
       return 2;
     }
   }
-  if (args.task === null && active.length > 1) {
+  if (!args.global && args.task === null && active.length > 1) {
     console.error('run.mjs: more than one task is in progress; pass --task <N>');
     return 2;
   }
-  if (args.task !== null && hasTicket && !tasks.some((task) => task.n === args.task)) {
-    console.error(`run.mjs: task ${args.task} does not exist for ticket ${ticket}`);
+  const task = args.task ?? active[0]?.n;
+  if (hasTicket && !args.global && !active.some((t) => t.n === task)) {
+    console.error('run.mjs: expected an in-progress task; pass --task <N> or --global for an unrecorded check');
     return 2;
   }
-  const task = args.task ?? active[0]?.n ?? null;
   const suite = hasTicket ? suiteRecord(root, ticket, args.suite) : {};
   // The agent types the command for its own shell: Git Bash on Windows sets SHELL, while Node's own
   // `shell: true` would use cmd.exe there.
@@ -129,17 +135,28 @@ function main(argv) {
   const exit = child.status ?? 1;
   const last = lastLine(`${child.stdout ?? ''}\n${child.stderr ?? ''}`) || (child.error ? child.error.message : '');
 
+  if (args.global) {
+    console.error('run.mjs: global check, not recorded as task evidence');
+    return exit;
+  }
   if (!hasTicket) {
     console.error(`run.mjs: not recorded: no ticket branch with a .sdlc/<TICKET>/ folder (exit ${exit})`);
     return exit;
   }
   const unstable = suite.fp && suite.fp !== suiteRecord(root, ticket, args.suite).fp;
   if (unstable) console.error('run.mjs: covered files changed during this run; rerun on stable content');
-  fs.appendFileSync(ledgerPath(root, ticket), `${JSON.stringify({ ts: new Date().toISOString(), task, kind: args.kind, ...suite, ...(unstable ? { unstable: true } : {}), command: line, exit, last })}\n`);
-  const runLine = `- ${args.kind}${args.suite ? ` (${args.suite})` : ''}: \`${line}\` - exit ${exit}: ${last}${unstable ? ' (covered files changed during run)' : ''}`;
+  const setupError = args.kind === 'Red' && (child.error || child.signal ||
+    /^(?:E\s+)?(?:ModuleNotFoundError:|ImportError while importing test module)|\berrors? during collection\b/im.test(child.stdout + '\n' + child.stderr));
+  const entry = { ts: new Date().toISOString(), task, kind: args.kind, ...suite, command: line, exit, last };
+  if (unstable) entry.unstable = true;
+  if (setupError) entry.setupError = true;
+  if (args.reproduction) entry.reproduction = args.reproduction;
+  fs.appendFileSync(ledgerPath(root, ticket), `${JSON.stringify(entry)}\n`);
+  const note = args.reproduction ? ' (late reproduction)' : setupError ? ' (setup error)' : '';
+  const runLine = `- ${args.kind}${args.suite ? ` (${args.suite})` : ''}: \`${line}\` - exit ${exit}: ${last}${note}${unstable ? ' (covered files changed during run)' : ''}`;
   let recorded = false;
   try { recorded = recordTaskRun(root, ticket, task, runLine); } catch (error) { console.error(`run.mjs: task update failed: ${error.message}`); }
-  console.error(`\nrun.mjs: recorded ${args.kind} for ${task ? `task ${task}` : 'no task (none in progress; pass --task)'}, exit ${exit}. For "Test runs":`);
+  console.error(`\nrun.mjs: recorded ${args.kind} for task ${task}, exit ${exit}. For "Test runs":`);
   console.error(runLine);
   if (!recorded) console.error('run.mjs: could not update task Result; copy the line above into its Test runs.');
   return unstable && exit === 0 ? 1 : exit;

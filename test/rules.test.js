@@ -386,6 +386,16 @@ describe('rules.mjs process', () => {
 
 describe('bundled language rules', () => {
   let cwd;
+  it('loads conditional Lambda testing advice from the Claude index only for matching files', () => {
+    install({ cwd, profiles: ['sdlc'], targets: ['claude'] });
+    const file = path.join(cwd, 'test_handler.py');
+    const lookup = () => spawnSync(process.execPath, ['.ai-bootstrap/rules.mjs', 'test_handler.py'], { cwd, encoding: 'utf8' }).stdout;
+    assert.equal(fs.existsSync(path.join(cwd, '.claude/rules/python-lambda-testing.md')), false);
+    fs.writeFileSync(file, 'def test_basic(): pass');
+    assert.doesNotMatch(lookup(), /collecting handler/);
+    fs.writeFileSync(file, 'from handler import lambda_handler');
+    assert.match(lookup(), /propagate=False.*collecting handler/);
+  });
   const headings = (files) => {
     const out = spawnSync(process.execPath, [path.join(cwd, '.ai-bootstrap', 'rules.mjs'), ...files], { cwd, encoding: 'utf8' }).stdout;
     return [...out.matchAll(/^## (\w+)$/gm)].map((m) => m[1]);

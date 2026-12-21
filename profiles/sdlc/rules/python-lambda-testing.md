@@ -36,7 +36,7 @@ Applies to tests of Lambda handlers and their helpers. General test rules are in
 
 ### Logging assertions
 
-Assert on log records with `caplog` (`record.stage`, the correlation id, `record.exc_info`), not on message text alone. Assert that secrets never reach logs, responses or queue messages.
+Capture records with `caplog` when they propagate. For `propagate=False` attach a collecting handler to the named logger and remove it in fixture teardown. Require a nonempty sample and check the project's required fields, correlation ID through helper calls, and exception details on errors. Check serialized output when the contract concerns emitted fields. Assert that secrets never reach logs, responses or queue messages.
 
 ### Checklist per handler
 

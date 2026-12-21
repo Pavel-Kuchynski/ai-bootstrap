@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { install } from '../src/installer.js';
+import { runEvidence } from '../profiles/sdlc/skills/sdlc-preflight/facts.mjs';
 import { commandLine, lastLine, parseArgs } from '../profiles/sdlc/skills/sdlc-implement/run.mjs';
 
 // run.mjs, the ledger checks in facts.mjs and the hook gates, as installed for Claude Code.
@@ -65,17 +66,42 @@ describe('run.mjs arguments', () => {
 });
 
 describe('run.mjs process', () => {
+  it('rejects an unbound run before executing it and keeps global checks out of the ledger', () => {
+    write('.sdlc/42/tasks/task2.md', doc('todo'));
+    const cmd = 'node -e "process.exit(7)"';
+    assert.equal(runMjs('Lint', '--', cmd).status, 2);
+    assert.equal(runMjs('Lint', '--task', '2', '--', cmd).status, 2);
+    assert.equal(runMjs('Lint', '--global', '--', cmd).status, 7);
+    assert.deepEqual(ledger(), []);
+  });
+
+  it('catches a skipped status transition at launch, handback and preflight', async () => {
+    const file = '.sdlc/42/tasks/task2.md';
+    const prompt = 'SDLC artifact: ' + file;
+    const launch = () => pre('Agent', { subagent_type: 'sdlc-implementer', prompt });
+    write(file, doc('todo'));
+    assert.match((await launch())?.hookSpecificOutput.permissionDecisionReason ?? '', /in-progress/);
+    write(file, doc('in-progress'));
+    assert.match((await launch()).hookSpecificOutput.permissionDecisionReason, /task 1/);
+    write(file, doc('done', '## Result\nDone.\nTest runs:\n- Lint: `lint` - exit 0\n'));
+    const handback = await hook.run('SubagentStop', { cwd: root, agent_type: 'sdlc-implementer',
+      last_assistant_message: prompt }, { CLAUDE_PROJECT_DIR: root });
+    assert.match(handback.reason, /in-progress/);
+    const check = await pre('Agent', { subagent_type: 'sdlc-verifier', prompt: '.sdlc/42/' });
+    assert.match(check.hookSpecificOutput.permissionDecisionReason, /task 2.*Lint/);
+  });
   it('passes the exit code and output through and records the run for the task in progress', () => {
     const red = runMjs('Red', '--', 'node -e "console.log(\'1 failing\'); process.exit(1)"');
     assert.equal(red.status, 1);
     assert.match(red.stdout, /1 failing/);
     assert.match(red.stderr, /run\.mjs: recorded Red for task 2, exit 1\. For "Test runs":\n- Red: `node -e .+` - exit 1: 1 failing/);
-    assert.equal(runMjs('Green', '--task', '1', '--', 'node', '-e', 'console.log("ok")').status, 0);
+    assert.equal(runMjs('Green', '--task', '1', '--', 'node -e "0"').status, 2, 'closed task');
+    assert.equal(runMjs('Green', '--task', '2', '--', 'node', '-e', 'console.log("ok")').status, 0);
     assert.deepEqual(
       ledger().map(({ task, kind, exit, last }) => ({ task, kind, exit, last })),
       [
         { task: 2, kind: 'Red', exit: 1, last: '1 failing' },
-        { task: 1, kind: 'Green', exit: 0, last: 'ok' },
+        { task: 2, kind: 'Green', exit: 0, last: 'ok' },
       ],
     );
   });
@@ -87,6 +113,14 @@ describe('run.mjs process', () => {
     assert.match(task, /Test runs:\r\n- Green:.*exit 0: 42\r\n- Lint:/);
     assert.match(task, /## Side findings\r\n- keep/);
     assert.doesNotMatch(task, /(?<!\r)\n/);
+  });
+
+  it('preserves the cause of a delayed reproduction and permits evidence repair only for invalid tasks', async () => {
+    const edit = { file_path: path.join(root, '.sdlc/42/tasks/task1.md'), old_string: 'status: done', new_string: 'status: in-progress' };
+    assert.equal(await hook.run('PreToolUse', { cwd: root, tool_name: 'Edit', tool_input: edit, agent_type: 'sdlc-stage' }, { CLAUDE_PROJECT_DIR: root }), null);
+    assert.equal(runMjs('Red', '--task', '2', '--reproduction', 'missing original', '--', 'node -e "process.exit(1)"').status, 1);
+    assert.equal(ledger()[0].reproduction, 'missing original');
+    assert.match(read('.sdlc/42/tasks/task2.md'), /late reproduction/);
   });
 
   it('runs but records nothing off a ticket branch', () => {
@@ -207,7 +241,19 @@ describe('parallel implementation', () => {
 });
 
 describe('facts.mjs with a ledger', () => {
+  it('distinguishes chronological Red/Green from setup failures, late or unrelated evidence', () => {
+    const task = { n: 1, runs: { Red: 1, Green: 1 } };
+    const red = { task: 1, kind: 'Red', exit: 1 };
+    const green = { task: 1, kind: 'Green', exit: 0 };
+    assert.deepEqual(runEvidence(task, [red, green]), []);
+    assert.match(runEvidence(task, [green, red]).join(), /before Red/);
+    for (const change of [{ task: null }, { task: 2 }, { setupError: true }, { reproduction: true }, { unstable: true }]) {
+      assert.ok(runEvidence(task, [{ ...red, ...change }, green]).length);
+    }
+  });
+
   it('lists recorded runs the ledger does not back', () => {
+    write('.sdlc/42/tasks/task1.md', read('.sdlc/42/tasks/task1.md').replace('status: done', 'status: in-progress'));
     runMjs('Red', '--task', '1', '--', 'node -e "0"');
     const out = spawnSync(process.execPath, ['.claude/skills/sdlc-preflight/facts.mjs', '42'], { cwd: root, encoding: 'utf8' }).stdout;
     assert.match(out, /^## Runs without ledger evidence \(1 runs in ledger\.jsonl\)\n- task 1: Red is recorded, but every Red run through run\.mjs passed\n- task 1: Green is recorded, but run\.mjs has no Green run for this task$/m);

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { install } from '../src/installer.js';
+import { nextAction } from '../profiles/sdlc/skills/sdlc-ship/next.mjs';
 
 // The hook and status.mjs as installed: .ai-bootstrap/hooks/ and .claude/skills/sdlc/status.mjs.
 let root;
@@ -66,7 +67,7 @@ describe('status.mjs', () => {
     write('.sdlc/42/tasks/task2.md', doc('in-progress'));
     assert.equal(
       status.renderStatus(status.ticketStatus(root, '42')),
-      'SDLC #42: stage 6 of 10 (development); tasks 1 of 2 done, next task 2 (in-progress); preflight not run; review not run; side findings 1, decisions recorded 0.',
+      'SDLC #42: stage 6 of 10 (development); tasks 1 of 2 done, next task 2 (in-progress); preflight not run; review not run; side findings 1, decisions recorded 0, unresolved statements 1.',
     );
   });
 
@@ -158,13 +159,58 @@ describe('commit gate for side findings', () => {
     assert.match(out.permissionDecisionReason, /SDLC_HOOKS_SKIP=side-findings/);
   });
 
+  it('keeps unresolved findings visible despite duplicate decisions and ignores operational notes', async () => {
+    write('.sdlc/42/tasks/task1.md', doc('done', '## Side findings\n- another open problem\n- [info] CRLF only\n'));
+    write('.sdlc/42/plan.md', doc('approved', '## Process notes\n- another open problem | reject | none\n- another open problem | reject | none\n'));
+    const out = (await commit()).hookSpecificOutput;
+    assert.equal(out.permissionDecision, 'deny');
+    assert.match(out.permissionDecisionReason, /docs mention the old flag/);
+    assert.doesNotMatch(out.permissionDecisionReason, /CRLF|another open problem/);
+  });
+
   it('allows it once every finding has a decision row', async () => {
     write('.sdlc/42/plan.md', doc('approved', '## Process notes\n| docs mention the old flag | issue | #51 |\n'));
     assert.equal((await commit()).hookSpecificOutput.permissionDecision, 'ask', 'only the confirmation is left');
   });
+
+  it('checks statements, reports and staged paths before requesting approval', () => {
+    write('remove me.js', 'old');
+    git('add', 'remove me.js');
+    git('commit', '-qm', 'fixture');
+    fs.unlinkSync(path.join(root, 'remove me.js'));
+    write('new file.js', 'new');
+    const record = {
+      scope: { head: 'old', summary: 'summary', files: ['new file.js', 'remove me.js'], issues: [] },
+      observed: { commit: 'missing', push: 'missing', pr: 'missing', comment: 'missing' },
+    };
+    const check = () => nextAction(root, record, '42');
+    const [{ id }] = status.unresolvedFindings(root, '42');
+    assert.match(check().blocked[0], new RegExp(id));
+    write('.sdlc/42/plan.md', doc('approved', `## Process notes\n- ${id} | reject | none\n`));
+    assert.ok(check().needsApproval);
+    write('other.js', 'unrelated');
+    git('add', 'other.js');
+    assert.match(check().blocked[0], /Unrelated staged file/);
+    write('.sdlc/42/verification/final-report-2.md', doc('changes-requested'));
+    assert.match(check().blocked[0], /Latest review/);
+  });
 });
 
 describe('closing the issue', () => {
+  it('advises cleanup only for a confirmed closed issue with the workflow label', () => {
+    const check = (issue) => status.closureStatus(root, '42', issue);
+    const closed = { number: 42, state: 'CLOSED', labels: [{ name: 'in-progress' }, { name: 'keep' }] };
+    assert.equal(check(null), 'unknown');
+    assert.equal(check(closed), 'unknown');
+    write('.sdlc/42/discovery/issue.md', doc('done').replace('ticket: 42', 'ticket: 42\nworkflow_label: pre-existing'));
+    assert.equal(check(closed), 'preserve');
+    write('.sdlc/42/discovery/issue.md', doc('done').replace('ticket: 42', 'ticket: 42\nworkflow_label: added'));
+    assert.equal(check({ ...closed, state: 'OPEN' }), 'open');
+    assert.equal(check({ ...closed, number: 45 }), 'unknown');
+    assert.equal(check(closed), 'check-removal-permission');
+    assert.equal(check({ ...closed, labels: [{ name: 'keep' }] }), 'complete');
+  });
+
   beforeEach(() => write('.sdlc/42/plan.md', doc('approved')));
 
   it('reminds to remove the in-progress label', async () => {

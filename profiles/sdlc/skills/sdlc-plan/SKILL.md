@@ -44,7 +44,7 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
    For permission-sensitive changes, trace success and failure paths to the operations and resource scopes they require. Separate local policy assertions from runtime checks. Put checks that require rollout in post-deploy criteria.
 
    ## Acceptance criteria
-   - [ ] Verifiable conditions by which the ticket counts as done.
+   - [ ] Observable outcome, scope and check, with source `discovery/issue.md:<line>`. Preserve every clause, exception and quantifier of the original requirement. Split independent clauses into separate checks. Record approved scope changes with the developer's decision under Decisions.
    - [ ] (post-deploy, checked by the developer) Conditions visible only in the real environment. If there are none, do not add this line.
 
    ## Risks

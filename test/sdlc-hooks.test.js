@@ -239,11 +239,24 @@ describe('sdlc hook: tasks before approval', () => {
 describe('sdlc hook: launching subagents', () => {
   const launch = (input) => decide('Agent', { description: 'd', prompt: 'Ticket folder .sdlc/42/, task 1.', ...input });
 
-  it('allows a launch on the ticket branch', async () => assert.equal((await launch({ subagent_type: 'sdlc-implementer' })).decision, null));
+  it('blocks shell writes to task status while allowing inspection', async () => {
+    const file = '.sdlc/42/tasks/task1.md';
+    assert.equal((await bash("sed -i '4s/todo/done/' " + file, 'sdlc-stage')).decision, 'deny');
+    assert.equal((await bash("sed -n '1,6p' " + file, 'sdlc-stage')).decision, null);
+    assert.equal((await bash("sed -i 's/a/b/' other.txt && cat " + file, 'sdlc-stage')).decision, null);
+    assert.equal((await decide('PowerShell', { command: 'Set-Content ' + file + ' done' }, { agent_type: 'sdlc-stage' })).decision, 'deny');
+  });
+
+  it('requires the task artifact when launching an implementer', async () => {
+    assert.match((await launch({ subagent_type: 'sdlc-implementer' })).reason, /SDLC artifact/);
+    write('.sdlc/42/tasks/task1.md', doc('in-progress'));
+    assert.equal((await launch({ subagent_type: 'sdlc-implementer', prompt: 'SDLC artifact: .sdlc/42/tasks/task1.md' })).decision, null);
+  });
 
   it('skips a completed task on restart without blocking a fix that references it', async () => {
     const first = '.sdlc/42/tasks/task1.md';
-    write(first, doc('done'));
+    write(first, doc('done', '## Result\nReady.\nTest runs:\n- Lint: `lint` - exit 0\n'));
+    write('.sdlc/42/ledger.jsonl', '{"task":1,"kind":"Lint","exit":0}\n');
     write('.sdlc/42/tasks/task2.md', doc('in-progress'));
     const implement = (n) => launch({ subagent_type: 'sdlc-implementer',
       prompt: `SDLC skill: sdlc-implement\nSDLC artifact: .sdlc/42/tasks/task${n}.md\nSee ${first}.` });

@@ -93,6 +93,7 @@ async function reviewerContext(root, ticket, f, n, facts) {
   const files = f.ticketFiles;
   const lines = [
     `Review context for ticket ${ticket}, collected by the SDLC hook as you started. Write verification/final-report-${n}.md.`,
+    'Compare the original Issue text with the plan. In Summary cite discovery/issue.md:<line> and the outcome of a counterexample checked against the changed code and tests.',
     `Changed files against ${f.base} (${f.preExisting.length} files from "Baseline state" left out):`,
     ...(files.length ? files.map((file) => `- \`${file}\``) : ['- none']),
   ];
@@ -123,6 +124,40 @@ function workerRoot(root, ticket, task) {
   return path.join(root, '.sdlc', ticket, 'tmp', 'parallel', `task${task}`);
 }
 
+// Check historical evidence, not current coverage: later tasks may have
+// legitimately changed a suite's inputs since an earlier task was accepted.
+export function completedProblems(facts, task, ledger) {
+  const problems = facts.runEvidence(task, ledger);
+  if (!Object.values(task.runs).some(Boolean)) problems.push('records no test run');
+  if (!facts.hasTaskResult(task.result)) problems.push('has no Result summary');
+  if (writesTests(task.text) && (!task.runs.Red || !task.runs.Green)) problems.push('missing Red or Green');
+  return problems.map((message) => `task ${task.n} ${message}`);
+}
+
+export async function implementerLaunchProblem(root, ticket, number) {
+  if (!number) return 'Include SDLC artifact: .sdlc/<ticket>/tasks/task<N>.md in the implementer brief.';
+  const facts = await loadFacts(root);
+  if (!facts) return 'Cannot verify assignment without sdlc-preflight/facts.mjs.';
+  const tasks = facts.readTasks(root, ticket);
+  const n = Number(number);
+  const task = tasks.find((t) => t.n === n);
+  if (task?.status === 'done') return `Task ${n} is already done. Check its saved Result.`;
+  if (task?.status !== 'in-progress') return `Set task ${n} to in-progress before delegation.`;
+  const batch = parallelBatch(root, ticket);
+  if (batch) {
+    const worker = workerRoot(root, ticket, n);
+    const marker = readArtifact(worker, ticket, 'tmp/parallel-worker.json');
+    if (!batch.tasks.includes(n) || !marker || JSON.parse(marker).task !== n
+        || status(readArtifact(worker, ticket, `tasks/task${n}.md`)) !== 'in-progress') {
+      return `Task ${n} has no matching active parallel worktree.`;
+    }
+  }
+  const ledger = facts.readLedger(root, ticket);
+  const invalid = tasks.filter((t) => t.status === 'done').flatMap((t) => completedProblems(facts, t, ledger));
+  if (invalid.length) return `Reopen invalid completed tasks for evidence repair: ${invalid.join('; ')}`;
+  return null;
+}
+
 export async function subagentStop(input, ctx) {
   let { root } = ctx;
   const { ticket } = ctx;
@@ -134,20 +169,22 @@ export async function subagentStop(input, ctx) {
     facts = await loadFacts(root);
     if (!facts) return null;
     const active = facts.readTasks(root, ticket).filter((item) => item.status === 'in-progress');
-    const artifact = briefArtifact(input.last_assistant_message, ticket);
+    const message = input.last_assistant_message ?? input.tool_input?.message;
+    const artifact = briefArtifact(message, ticket);
+    if (/^SDLC artifact:/m.test(message ?? '') && !artifact) return 'SDLC hook: assignment does not match the current ticket.';
     const batch = parallelBatch(root, ticket);
     if (batch) {
       const n = batch.tasks.find((n) => artifact === `tasks/task${n}.md`);
-      if (!n) return `SDLC hook: include the assigned SDLC artifact: .sdlc/${ticket}/tasks/task<N>.md line in your handoff.`;
+      if (!n || !active.some((item) => item.n === n)) return `SDLC hook: include the assigned active SDLC artifact: .sdlc/${ticket}/tasks/task<N>.md line in your handoff.`;
       root = workerRoot(root, ticket, n);
       task = facts.readTasks(root, ticket).find((item) => item.n === n && item.status === 'in-progress');
-    } else if (active.length > 1) {
+    } else if (active.length > 1 || artifact) {
       task = active.find((item) => artifact === `tasks/task${item.n}.md`);
-      if (!task) return `SDLC hook: include the assigned SDLC artifact: .sdlc/${ticket}/tasks/task<N>.md line in your handoff.`;
+      if (!task) return `SDLC hook: include the assigned in-progress SDLC artifact: .sdlc/${ticket}/tasks/task<N>.md line in your handoff.`;
     } else {
       [task] = active;
     }
-    if (!task) return null;
+    if (!task) return 'SDLC hook: no in-progress task for this implementer. Ask the stage agent to check the assignment.';
   }
   const state = readState(root, ticket);
   const run = state.agents[input.agent_id ?? type];
@@ -392,6 +429,15 @@ function reviewerProblems(root, ticket, run) {
   if (fm.match(/^ticket:\s*(\S+)/m)?.[1] !== ticket || fm.match(/^report:\s*(\S+)/m)?.[1] !== String(n)) problems.push(`the frontmatter must have \`ticket: ${ticket}\` and \`report: ${n}\``);
   const missing = missingSections(text, n > 1 ? ['Previous comments', ...REPORT_SECTIONS] : REPORT_SECTIONS);
   if (missing.length) problems.push(`${artifact} lacks the sections ${missing.map((m) => `"${m}"`).join(', ')}`);
+  const issue = readArtifact(root, ticket, 'discovery/issue.md');
+  if (issue && s === 'passed' && /discovery\/issue\.md:\d+/.test(readArtifact(root, ticket, 'plan.md') ?? '')) {
+    const summary = sectionOf(text, 'Summary') ?? '';
+    const lines = issue.split(/\r?\n/);
+    const refs = [...summary.matchAll(/discovery\/issue\.md:(\d+)/g)];
+    if (!refs.some(([, line]) => lines[Number(line) - 1]?.trim())) {
+      problems.push('Cite discovery/issue.md:<line> in Summary and record the counterexample and outcome.');
+    }
+  }
   const blocking = reviewSeverities(text).filter((level) => level !== 'minor').length;
   const open = (sectionOf(text, 'Previous comments') ?? '').split('\n').filter((l) => /^\s*[-*]\s*\[ \]/.test(l) && !/rejected/i.test(l)).length;
   if (s === 'passed' && (blocking || open)) problems.push(`\`status: passed\` with ${blocking} critical or major comments and ${open} previous comments not fixed: set changes-requested`);
@@ -407,14 +453,17 @@ function reviewSeverities(text) {
 export async function verifierLaunchProblems(root, ticket) {
   const facts = await loadFacts(root);
   if (!facts) return [];
+  const ledger = facts.readLedger(root, ticket);
   const tasks = facts.readTasks(root, ticket).flatMap((t) => {
     if (t.status !== 'done') return [`task ${t.n} has \`status: ${t.status}\``];
-    if (!Object.values(t.runs).some(Boolean)) return [`task ${t.n} records no test run`];
-    if (!facts.hasTaskResult(t.result)) return [`task ${t.n} records tests but has no Result summary`];
-    return [];
+    return completedProblems(facts, t, ledger);
   });
-  if (tasks.length) return tasks;
   // The suites that cover the changed files must have run on the current content, or the verifier finds it.
-  const f = await facts.collect(root, ticket).catch(() => null);
-  return facts.coverageGaps(f?.coverage).map((c) => `suite ${facts.coverageLine(c).replace(/^- /, '')}`);
+  try {
+    const f = await facts.collect(root, ticket);
+    const suites = facts.coverageGaps(f.coverage).map((c) => `suite ${facts.coverageLine(c).replace(/^- /, '')}`);
+    return [...suites, ...tasks];
+  } catch (error) {
+    return [...tasks, `cannot check coverage: ${error.message}`];
+  }
 }

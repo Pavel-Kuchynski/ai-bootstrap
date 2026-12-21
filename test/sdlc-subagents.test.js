@@ -185,9 +185,9 @@ def test_queue(stack, template):
     assert.match(reason, /the ledger does not have \(Red is recorded, but every Red run through run\.mjs passed; Subset is recorded, but run\.mjs has no Subset run for this task; Lint is recorded/);
   });
 
-  it('does nothing when no task is in progress', async () => {
+  it('flags a missing active assignment at handback', async () => {
     write('.sdlc/42/tasks/task1.md', task('todo'));
-    assert.equal(await stop('sdlc-implementer'), null);
+    assert.match((await stop('sdlc-implementer')).reason, /no in-progress task/);
   });
 });
 
@@ -333,6 +333,8 @@ describe('verifier', () => {
     assert.equal(out.hookSpecificOutput.permissionDecision, 'deny');
     assert.match(out.hookSpecificOutput.permissionDecisionReason, /preflight would fail: task 1 has `status: in-progress`/);
     write('.sdlc/42/tasks/task1.md', task('done', { result: fullResult() }));
+    assert.match((await launch()).hookSpecificOutput.permissionDecisionReason, /run\.mjs has no Red/);
+    allRuns();
     assert.equal(await launch(), null);
   });
 
@@ -371,6 +373,17 @@ describe('verifier', () => {
 describe('reviewer', () => {
   const report = (n, status, comments = '', previous = '') =>
     `---\nticket: 42\nreport: ${n}\nstatus: ${status}\n---\n\n# Review ${n}\n\n${n > 1 ? `## Previous comments\n${previous}\n\n` : ''}## Comments\n${comments}\n\n## Side findings\nnone\n\n## Summary\nOk.\n`;
+
+  it('requires an actual issue reference for reviews of source-linked plans', async () => {
+    write('.sdlc/42/discovery/issue.md', '## Issue text\nPreserve IDs on every exported row.');
+    write('.sdlc/42/plan.md', read('.sdlc/42/plan.md').replace('[ ] export works', '[x] Every row (discovery/issue.md:2)'));
+    await start('sdlc-reviewer');
+    const path = '.sdlc/42/verification/final-report-1.md';
+    write(path, report(1, 'passed', 'none'));
+    assert.match((await stop('sdlc-reviewer')).reason, /counterexample/);
+    write(path, report(1, 'passed', 'none').replace('Ok.', 'discovery/issue.md:2 — missing ID on row two fails the new test.'));
+    assert.equal(await stop('sdlc-reviewer'), null);
+  });
 
   it('gets the changed files and the rule texts at start', async () => {
     fs.rmSync(path.join(root, 'src/a.py'));

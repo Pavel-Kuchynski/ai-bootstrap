@@ -721,6 +721,14 @@ describe('sdlc agents and rules', () => {
     install({ cwd, profiles: ['sdlc'], targets: ['claude', 'copilot', 'codex'] });
     const tmp = path.join(cwd, '.sdlc/42/tmp');
     fs.mkdirSync(tmp, { recursive: true });
+    assert.equal(spawnSync('git', ['init', '-q'], { cwd }).status, 0);
+    fs.mkdirSync(path.join(cwd, 'src'));
+    fs.writeFileSync(path.join(cwd, 'src/a.js'), 'export default 1');
+    const verification = path.join(tmp, '..', 'verification');
+    fs.mkdirSync(verification);
+    for (const report of ['preflight.md', 'final-report-1.md']) {
+      fs.writeFileSync(path.join(verification, report), '---\nstatus: passed\n---\n');
+    }
     for (const root of ['.claude', '.github', '.agents']) {
       assert.match(read(`${root}/skills/sdlc/SKILL.md`), /Run `sdlc-ship` directly in the main session/);
       const ship = read(`${root}/skills/sdlc-ship/SKILL.md`);

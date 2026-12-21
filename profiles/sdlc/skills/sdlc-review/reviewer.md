@@ -19,6 +19,8 @@ Follow [File-specific rules](../sdlc/artifacts.md#file-specific-rules) for all c
 
 ## Review the changes
 
+Read the original Issue text and clarifying comments in `discovery/issue.md`. Compare their scope and exceptions with the plan and evidence. For a high-risk requirement, trace a counterexample through the caller, implementation and changed test assertions. A passing example cannot establish a universal claim. Report the source line, counterexample and outcome in Summary. Treat unapproved narrowing or a demonstrated violation as a blocking finding.
+
 1. Read `plan.md` to understand the goal of the changes. Look at all the changes: `git diff <base>...HEAD` and the uncommitted ones (`git diff`, `git status`). Read enough of the surrounding code to understand each change.
 2. If a previous report was provided, first check each of its comments: fixed, not fixed, or rejected by the developer. If you were also given fix task numbers, do step 3 only for the changes those tasks made (their "Result" lists the files): the rest of the diff was reviewed in the previous round.
 3. Look for problems you can point to in the code:
@@ -26,7 +28,7 @@ Follow [File-specific rules](../sdlc/artifacts.md#file-specific-rules) for all c
    - security: injections, missing permission checks, secrets in code;
    - for permission-sensitive changes, independently trace calls on success and failure, including missing resources. Check the acting identity's grants and scope limits for both missing and excessive access, even after green suites. Distinguish policy evidence from observed runtime results and flag unverified assumptions.
    - tests: changed behavior without a test, tests that check nothing;
-   - conformity to the plan: the change does something other than the plan means. Treat the plan's criteria and the recorded test runs as verified by preflight: do not walk the criteria against the code again, and do not run a suite your "Review context" lists as ok (its run is on the current content). Run only what is NO RUN or STALE, or what you need to reproduce a defect you found, and say so;
+   - conformity to the issue and approved plan, including the counterexample above. Reuse current recorded test results. Run only what is NO RUN or STALE, or what you need to reproduce a defect you found, and say so.
    - state outside the repository that the change depends on (a CI variable or secret, a cloud resource, a deployed setting): check it with a read-only command (`gh variable list`, a `describe` or `get` call) and name what you checked. A missing prerequisite is a comment, even when the code is right;
    - maintainability: duplication, code not in the project's style, only if it really gets in the way;
    - documentation and references: README, project structure trees, `CLAUDE.md`, assistant skills and rules that describe the changed files, commands, or configs. Search for file and command names, behavior and settings. Compare existing claims even outside the diff with the code and effective configuration. An outdated sentence, or a new file missing from the README tree, is a comment, even if only minor;
@@ -56,7 +58,7 @@ Follow [File-specific rules](../sdlc/artifacts.md#file-specific-rules) for all c
    - New finding or "none".
 
    ## Summary
-   One or two lines.
+   Cite `discovery/issue.md:<line>`, the counterexample checked and its outcome.
    ```
 
 5. Sort the comments by severity. Set `status: passed` if there are no critical or major comments and all previous comments are closed or rejected. Minor comments do not block. Do not add stylistic nitpicks to make the report look more substantial.

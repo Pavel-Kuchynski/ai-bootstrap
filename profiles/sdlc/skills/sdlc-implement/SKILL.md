@@ -25,6 +25,8 @@ Use [parallel implementation](#parallel-implementation) when the developer reque
 
 ## Single-task procedure
 
+Change status with the file editor only. Never rewrite task files with shell commands. Confirm `in-progress` on disk before launching a worker. If a hook identifies a completed task with invalid historical evidence, reopen only that task by changing just its status to `in-progress`, retain the original evidence and request a targeted repair. Report an unrecoverable TDD gap to the developer. Never backdate a run.
+
 1. Work one task at a time. On entry and after each handoff, read the saved status. Skip `done` tasks without repeating work. Take the lowest numbered `todo` or `in-progress` task. If all are `done`, move on to `sdlc-preflight`.
 2. Check `depends_on`: all dependencies must be `done`.
 3. For a `todo` task, set `status: in-progress`. For an `in-progress` task with a handoff or saved work, go directly to step 5 before requesting more work.
