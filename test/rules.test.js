@@ -515,7 +515,8 @@ describe('bundled miniature_guide rules', () => {
       ['frontend/src/api.js', ['guide-frontend']],
       ['app/frontend/src/views/login.js', ['guide-frontend']],
       ['frontend/src/a.py', []],
-      ['backend/paint/README.md', ['guide-module-docs']],
+      ['backend/paint/README.md', []],
+      ['frontend/README.md', []],
       ['backend/paint/requirements.txt', ['guide-delivery']],
       ['infra/constructs/python_lambda.py', ['guide-delivery']],
       ['.github/workflows/deploy.yml', ['guide-delivery']],
@@ -525,5 +526,15 @@ describe('bundled miniature_guide rules', () => {
       assert.deepEqual(matched.filter((name) => name.startsWith('guide-')), expected, file);
       if (!file.startsWith('backend/')) assert.ok(!matched.some((name) => BACKEND_RULES.includes(name)), file);
     }
+  });
+
+  it('keeps module contracts in code and tests without requiring module READMEs', () => {
+    const byName = new Map(rules.map((rule) => [rule.name, rule.body]));
+    for (const name of ['guide-module-docs', 'guide-frontend', 'repository-conventions', 'sqs-lambda', 'python-lambda-sqs']) {
+      assert.ok(byName.get(name), name);
+      assert.doesNotMatch(byName.get(name), /(?:module|frontend\/|in the)\s*[`]*README/i, name);
+    }
+    assert.match(byName.get('guide-module-docs'), /docstrings.*tests/i);
+    assert.match(byName.get('guide-delivery'), /infra\/README\.md/);
   });
 });

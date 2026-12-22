@@ -115,6 +115,16 @@ describe('implementer stop', () => {
     assert.equal(await stop('sdlc-implementer'), null);
   });
 
+  it('accepts a checked README fix without an artificial Red and still checks the ledger', async () => {
+    const result = 'Fixed the README link.\nChanged files:\n- README.md\n\nTest runs:\n- Subset: `check-links` - OK\n';
+    fs.unlinkSync(path.join(root, 'src/a.py'));
+    write('README.md', 'Project overview\n');
+    write('.sdlc/42/tasks/task1.md', task('in-progress', { tests: 'No new code tests. Check links.', result }));
+    assert.match((await stop('sdlc-implementer')).reason, /no Subset run/);
+    write('.sdlc/42/ledger.jsonl', '{"task":1,"kind":"Subset","command":"check-links","exit":0}\n');
+    assert.equal(await stop('sdlc-implementer'), null);
+  });
+
   it('flags a "Rules applied" line that differs from rules.mjs --names', async () => {
     write('.sdlc/42/tasks/task1.md', task('in-progress', { result: fullResult().replace(/- src\/a\.py: .*/, '- src/a.py: python') }));
     assert.match((await stop('sdlc-implementer')).reason, /"Rules applied" does not match[\s\S]*task 1 `src\/a\.py`: script python; /);
@@ -216,7 +226,10 @@ describe('specialist handoff', () => {
     const instruction = (await start('sdlc-implementer')).hookSpecificOutput.additionalContext;
     assert.match(instruction, /sdlc-stage.*status.*Result.*Test runs.*return/i);
     const orchestrator = read('.claude/skills/sdlc/SKILL.md');
-    assert.ok(orchestrator.includes(instruction));
+    assert.ok(orchestrator.includes(instruction.split('\n')[0]));
+    for (const text of [instruction, orchestrator]) {
+      assert.match(text, /implementer\.md.*run\.mjs.*--task <N>.*Subset/);
+    }
     assert.match(orchestrator, /implementation and fix-round brief.*sdlc-stage.*task status/i);
     assert.match(read('.claude/skills/sdlc-implement/implementer.md'), /sdlc-stage.*changes task status.*Never edit frontmatter/i);
     assert.match(read('.claude/skills/sdlc-implement/SKILL.md'), /read the saved status.*Skip `done`[\s\S]*saved work.*step 5/i);

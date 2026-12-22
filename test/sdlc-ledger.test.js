@@ -241,6 +241,24 @@ describe('parallel implementation', () => {
 });
 
 describe('facts.mjs with a ledger', () => {
+  it('keeps historical documentation checks separate from new test chronology', () => {
+    const task = {
+      n: 8, runs: { Red: 1, Green: 2 }, changed: ['backend/open_connection/README.md'],
+      text: '## Tests (written first)\r\nNo new code tests. Red: count differs. Green: count matches.\r\n',
+    };
+    const entries = [
+      { task: 8, kind: 'Green', command: 'python -m unittest', exit: 0 },
+      { task: 8, kind: 'Red', command: 'check-count', exit: 1 },
+      { task: 8, kind: 'Green', command: 'check-count', exit: 0 },
+    ];
+    assert.deepEqual(runEvidence(task, entries), []);
+    assert.match(runEvidence(task, entries.slice(0, 1)).join(), /no Red run/);
+    assert.match(runEvidence(task, entries.slice(0, 2)).join(), /before Red/);
+    assert.match(runEvidence(task, [...entries.slice(0, 2), entries[0]]).join(), /before Red/);
+    assert.match(runEvidence({ ...task, changed: [...task.changed, 'handler.py'] }, entries).join(), /before Red/);
+    assert.match(runEvidence({ ...task, text: '## Tests\n- Add a new doctest.' }, entries).join(), /before Red/);
+  });
+
   it('distinguishes chronological Red/Green from setup failures, late or unrelated evidence', () => {
     const task = { n: 1, runs: { Red: 1, Green: 1 } };
     const red = { task: 1, kind: 'Red', exit: 1 };

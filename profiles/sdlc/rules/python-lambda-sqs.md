@@ -47,5 +47,5 @@ Convert domain exceptions at the handler boundary and keep the cause: `raise Val
 
 ### Messages and timeouts
 
-- Messages carry identifiers, not data. Failure messages add `status` and `message`. Document every input and output message shape in the module README.
-- The Lambda timeout must exceed the worst case of every call chain inside it. Compute the budget (for example `(max_retries + 1) * timeout` plus backoff) and write it in a comment next to the constants and in the README. Otherwise the invocation dies before it reaches its `FAILED` write.
+- Keep payload data out of messages. Send identifiers and add `status` and `message` on failure. Test the input and output message shapes at the handler boundary.
+- The Lambda timeout must exceed the worst case of every call chain inside it. Compute the budget (for example `(max_retries + 1) * timeout` plus backoff) and explain it next to the constants. Otherwise the invocation dies before it reaches its `FAILED` write.

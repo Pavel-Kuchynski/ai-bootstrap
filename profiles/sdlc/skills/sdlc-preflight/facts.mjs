@@ -293,6 +293,17 @@ export function readLedger(root, ticket) {
     });
 }
 
+// New tasks use "None". Older tasks also describe their verification in the Tests section.
+function testPlan(text) {
+  const body = section(text ?? '', 'Tests').trim().replace(/^[-*]\s+/, '');
+  if (!body) return 'unspecified';
+  return /^(?:none|n\/a|not applicable|no (?:new )?(?:code )?tests?)\b/i.test(body) && !/^\s*[-*]\s+/m.test(body) ? 'none' : 'new';
+}
+
+export function writesTests(text) {
+  return testPlan(text) === 'new';
+}
+
 // What a task's "Test runs" claim that the ledger does not back: a kind with no run.mjs run for the task,
 // a Red that never failed, a Green that never passed.
 export function runEvidence(task, ledger) {
@@ -307,9 +318,19 @@ export function runEvidence(task, ledger) {
     if (kind === 'Green' && runs.every((e) => e.exit !== 0)) return ['Green is recorded, but every Green run through run.mjs failed'];
     return [];
   });
+  // Legacy docs tasks could record an existing suite as Green before checking the old text.
+  // Keep checking the evidence for every recorded kind. Only the TDD order is inapplicable.
   if (task.runs.Red && task.runs.Green && mine.some(expectedRed)) {
+    const firstRed = mine.findIndex(expectedRed);
+    const docsOnly = task.changed?.length && task.changed.every((file) => /\.md$/i.test(file))
+      && testPlan(task.text) === 'none';
     const firstGreen = mine.findIndex((e) => e.kind === 'Green' && e.exit === 0);
-    if (firstGreen >= 0 && firstGreen < mine.findIndex(expectedRed)) problems.push('Green passed before Red failed');
+    if (firstGreen >= 0 && firstGreen < firstRed) {
+      const check = mine[firstRed].command;
+      const verified = docsOnly && check && mine.slice(firstRed + 1).some((e) =>
+        e.kind === 'Green' && e.exit === 0 && e.command === check);
+      if (!verified) problems.push('Green passed before Red failed');
+    }
   }
   return problems;
 }

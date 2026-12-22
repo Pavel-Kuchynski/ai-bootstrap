@@ -8,15 +8,15 @@ paths:
 
 > If this file disagrees with an sdlc rule (`profiles/sdlc/rules`), the sdlc rule wins.
 
-Reference implementation: `backend/paint/tests/` (`conftest.py`, `test_handler.py`,
-`test_logging_config.py`). Copy its structure for new modules. General test rules are in the sdlc
+Reference implementation: `backend/paint/tests/` (`conftest.py`, `test_handler.py`).
+Copy its structure for new modules. General test rules are in the sdlc
 `python-testing` and `python-lambda-testing` rules.
 
 ## Framework
 
 * **New modules use `pytest` + `moto`** (`mock_aws`), as `backend/paint` does. Put `pytest` and
   `moto` in the module's `requirements-dev.txt`, not `requirements.txt`.
-* **Older modules that already use `unittest` keep it** (`lambda_upload`, `start_job`, ...). Do not
+* **Older modules that already use `unittest` keep it** (`open_connection`, `close_connection`). Do not
   convert them, and do not mix frameworks inside one module.
 * `moto` (`mock_aws`) is allowed for S3, DynamoDB, SQS and Secrets Manager. Use
   `unittest.mock.patch` for non-AWS services (OpenAI, HTTP uploads).
@@ -70,5 +70,5 @@ pytest                                 # pytest-based modules
 python -m unittest discover -s tests   # unittest-based modules
 ```
 
-State the correct command in the module `README.md`. `python -m unittest` collects zero tests
-from plain pytest classes.
+Use the command selected by `.github/workflows/run_unit_tests.yml` for the module.
+`python -m unittest` collects zero tests from plain pytest classes.
