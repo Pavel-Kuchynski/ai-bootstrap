@@ -32,7 +32,10 @@ export async function subagentStart(input, ctx) {
   const { root, ticket } = ctx;
   const type = input.agent_type;
   if (!ticket) return null;
-  if (type === 'sdlc-implementer') return TASK_HANDOFF;
+  if (type === 'sdlc-implementer') return [
+    TASK_HANDOFF,
+    'Read .claude/skills/sdlc-implement/implementer.md before the first check. Use node .claude/skills/sdlc-implement/run.mjs <kind> --task <N> -- <command> from the start. For docs only, record a targeted Subset. Red and Green are for new tests.',
+  ].join('\n');
   if (!['sdlc-explorer', 'sdlc-verifier', 'sdlc-reviewer'].includes(type)) return null;
   const state = readState(root, ticket);
   const report = latestReport(root, ticket)?.n ?? 0;
@@ -130,7 +133,7 @@ export function completedProblems(facts, task, ledger) {
   const problems = facts.runEvidence(task, ledger);
   if (!Object.values(task.runs).some(Boolean)) problems.push('records no test run');
   if (!facts.hasTaskResult(task.result)) problems.push('has no Result summary');
-  if (writesTests(task.text) && (!task.runs.Red || !task.runs.Green)) problems.push('missing Red or Green');
+  if (facts.writesTests(task.text) && (!task.runs.Red || !task.runs.Green)) problems.push('missing Red or Green');
   return problems.map((message) => `task ${task.n} ${message}`);
 }
 
@@ -219,8 +222,8 @@ export async function taskEvidenceProblems(facts, root, ticket, task) {
   const hasResult = facts.hasTaskResult(task.result);
   if (!hasResult) problems.push(`the "Result" section of tasks/task${task.n}.md is empty apart from template text and test evidence; write what changed`);
   const total = Object.values(task.runs).reduce((a, b) => a + b, 0);
-  if (!total) problems.push('no run is recorded in "Test runs" (`- Red: <command> - <outcome>`, then Green, Subset, Lint). Record only runs you did: run a missing one now');
-  else if (writesTests(task.text) && (!task.runs.Red || !task.runs.Green)) {
+  if (!total) problems.push(`no run is recorded in "Test runs". Use run.mjs with --task ${task.n} for ${facts.writesTests(task.text) ? 'the required Red, Green and relevant checks' : 'the targeted Subset or applicable Lint check'}.`);
+  else if (facts.writesTests(task.text) && (!task.runs.Red || !task.runs.Green)) {
     problems.push(`the task adds a test, but "Test runs" has no ${!task.runs.Red ? 'Red' : 'Green'} run. Record only runs you did: run it now`);
   }
   const f = await facts.collect(root, ticket);
@@ -296,12 +299,6 @@ export async function subagentDigest(input, ctx) {
     lines.push(formatRuns(runs));
   }
   return lines.join('\n');
-}
-
-function writesTests(taskText) {
-  const tests = taskText.match(/^##\s+Tests\b[^\n]*\n([\s\S]*?)(?=^#{1,2}\s|(?![\s\S]))/m)?.[1] ?? '';
-  const body = tests.replace(/^\s*[-*]\s*/gm, '').trim();
-  return Boolean(body) && !/^(none|n\/a|not applicable|no tests?)\b/i.test(body);
 }
 
 function sectionOf(text, title) {

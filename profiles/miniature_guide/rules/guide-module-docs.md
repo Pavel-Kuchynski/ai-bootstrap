@@ -1,12 +1,11 @@
 ---
-description: Keep backend module documentation consistent with Miniature AI Guide handlers and tests
+description: Verify Miniature AI Guide backend contracts in handlers and tests
 paths:
   - "**/backend/*/**/*.py"
-  - "**/backend/*/README.md"
 ---
 
-## Backend module documentation
+## Backend contracts
 
-For a change to a module's contract, update its README and affected docstrings in the same change. Check the entry point, required configuration and defaults, request or message shapes, validation and precedence, response and error mapping, state changes, retries and timeouts as applicable. Keep the dependency setup and actual module test command accurate.
+Keep affected docstrings and tests aligned with the handler. Cover changed inputs, validation, responses, errors and side effects. Check configuration, retries and timeouts against the code and CDK when relevant.
 
-Check examples against the handler and tests. When behavior moves or disappears, find stale names and removed fields. Flag related wiki pages separately. Publishing a wiki change needs its own request.
+The only project READMEs are `README.md` and `infra/README.md`. Update them only when requested or when the change invalidates existing guidance. Do not create per-module documentation or track test counts. Wiki work requires a separate request.

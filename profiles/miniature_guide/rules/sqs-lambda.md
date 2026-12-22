@@ -23,6 +23,6 @@ sdlc `python-lambda-sqs` rule.
   them raises.
 * Status enum: `StrEnum` in `job_status.py`. Job record: frozen dataclass `JobRecord`.
 * Status condition used in writes: `ConditionExpression="jobStatus = :expected"`.
-* Message shape: `{"jobId": "<uuid>"}`. Document every input and output message in the module README.
+* Message shape: `{"jobId": "<uuid>"}`. Cover changes to incoming and outgoing messages in handler tests.
 * Stage names for swallowed failures: `paint_error`, `update_status_painted_error`,
   `notify_error`, `notify_result_error`.

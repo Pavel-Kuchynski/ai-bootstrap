@@ -58,4 +58,6 @@ For every `sdlc-implementer` brief, including fixes and retries, identify the ta
 
 > Only sdlc-stage changes task status. Record Result and Test runs, leave frontmatter unchanged and return control to sdlc-stage.
 
+Give the installed path to `sdlc-implement/implementer.md` and the task number for `run.mjs --task <N>` before the first check. For documentation alone request a targeted Subset. Have verifiers reuse recorded suite results.
+
 Give artifact paths, task or fix numbers, convention files, and any changes since the last run. Point to the suite map in `code.md` for test commands and to the exact sections needed on repeat work. Use the model declared by the specialist. Keep the request to roughly 150 words.

@@ -37,7 +37,7 @@ Ticket artifacts live in `.sdlc/<TICKET>/`. The folder structure and general for
    1. `path/file.ext` - what we change.
    2. ...
 
-   Docs impact: for each behavior change, pair each affected claim from "Docs and conventions" (`path:line`) with the code and configuration that determine it and the expected wording. Include existing docs outside the planned diff. If none, record the search that showed it.
+   Docs impact: include requested documentation and existing claims the change invalidates. Link each affected claim to the code and configuration that determine it. Otherwise write "None" and proceed without a documentation task or acceptance criterion.
 
    ## Tests
    Which tests we add or change and what they verify.
